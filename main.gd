@@ -386,9 +386,6 @@ func _build_hud() -> void:
 	_add_hud_button(root, "THROTTLE +", Vector2(-284.0, -142.0), _increase_throttle)
 	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
 	_add_speed_upgrade_button(root)
-	_add_evasive_controls(root)
-	_add_swoop_controls(root)
-	_add_pursuit_reversal_control(root)
 	_add_aerobatics_menu(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
@@ -566,8 +563,8 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	aerobatics_panel.anchor_bottom = 0.0
 	aerobatics_panel.offset_left = -222.0
 	aerobatics_panel.offset_right = -18.0
-	aerobatics_panel.offset_top = 474.0
-	aerobatics_panel.offset_bottom = 530.0
+	aerobatics_panel.offset_top = 18.0
+	aerobatics_panel.offset_bottom = 74.0
 	parent.add_child(aerobatics_panel)
 	var toggle := _make_evasive_button("AEROBATICS  +")
 	toggle.custom_minimum_size = Vector2(204.0, 48.0)
@@ -575,14 +572,14 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	aerobatics_panel.add_child(toggle)
 	var scroll := ScrollContainer.new()
 	scroll.name = "ManeuverScroll"
-	scroll.custom_minimum_size = Vector2(204.0, 260.0)
+	scroll.custom_minimum_size = Vector2(204.0, 430.0)
 	scroll.visible = false
 	aerobatics_panel.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "TAIL SLIDE", "REVERSE HALF-CUBAN", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD", "SNAP ROLL"]
+	var maneuvers := ["IMMELMANN TURN", "SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "PUGACHEV'S COBRA", "TAIL SLIDE", "REVERSE HALF-CUBAN EIGHT", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD TURN", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := _make_evasive_button(maneuver_name)
 		button.custom_minimum_size = Vector2(194.0, 42.0)
@@ -604,93 +601,181 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 	named_maneuver_start_forward = -ship.global_basis.z.normalized()
 	named_maneuver_start_up = ship.global_basis.y.normalized()
 	named_maneuver_start_right = ship.global_basis.x.normalized()
-	named_maneuver_duration = 1.25
-	if maneuver_name in ["LOOP", "KULBIT", "REVERSE HALF-CUBAN"]:
-		named_maneuver_duration = 1.65
-	elif maneuver_name in ["TAIL SLIDE", "HAMMERHEAD", "CHANDELLE", "WINGOVER"]:
-		named_maneuver_duration = 1.9
-	elif maneuver_name in ["SNAP ROLL", "HERBST", "COBRA"]:
-		named_maneuver_duration = 0.8
+	named_maneuver_duration = 2.0
+	if maneuver_name in ["AILERON ROLL", "SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
+		named_maneuver_duration = 1.25
+	elif maneuver_name in ["LOOP", "KULBIT", "FLAT SPIN", "TAIL SLIDE"]:
+		named_maneuver_duration = 2.5
+	elif maneuver_name in ["CHANDELLE", "WINGOVER", "HIGH YO-YO", "LOW YO-YO", "SCISSORS"]:
+		named_maneuver_duration = 2.8
 	named_maneuver_timer = named_maneuver_duration
+
+func _start_barrel_roll() -> void:
+	_start_named_maneuver("BARREL ROLL")
 
 func _update_named_maneuver(delta: float) -> void:
 	var next_timer := maxf(0.0, named_maneuver_timer - delta)
 	var t := 1.0 - next_timer / named_maneuver_duration
 	var smooth_t := t * t * (3.0 - 2.0 * t)
-	var side := 1.0
+	var side := 0.0
 	var vertical := 0.0
-	var roll := 0.0
+	var forward_offset := 0.0
 	var pitch := 0.0
 	var yaw := 0.0
-	var forward_offset := 0.0
+	var roll := 0.0
+	var reverse_heading := false
 	match named_maneuver:
+		"IMMELMANN TURN":
+			# Ascending half-loop, followed by a half-roll to upright on the reciprocal heading.
+			forward_offset = 18.0 * sin(PI * t)
+			vertical = 18.0 * (1.0 - cos(PI * t))
+			pitch = PI * t
+			roll = PI * clampf((t - 0.72) / 0.28, 0.0, 1.0)
+			reverse_heading = true
 		"SPLIT-S":
-			vertical = -24.0 * (1.0 - cos(PI * t)) * 0.5
-			pitch = -PI * t
+			# Half-roll to inverted, then a descending half-loop to reciprocal upright flight.
+			var roll_phase := clampf(t / 0.28, 0.0, 1.0)
+			roll = PI * roll_phase
+			var loop_phase := clampf((t - 0.28) / 0.72, 0.0, 1.0)
+			forward_offset = 18.0 * sin(PI * loop_phase)
+			vertical = -18.0 * (1.0 - cos(PI * loop_phase))
+			pitch = PI * loop_phase
+			reverse_heading = true
+		"BARREL ROLL":
+			# Forward-moving corkscrew: the flight path itself circles while the fuselage rolls.
+			forward_offset = 24.0 * t
+			side = 6.0 * (1.0 - cos(TAU * t))
+			vertical = 3.0 * sin(TAU * t)
+			roll = TAU * t
 		"AILERON ROLL":
+			forward_offset = 28.0 * t
 			roll = TAU * t
 		"LOOP":
-			vertical = 18.0 * sin(TAU * t)
-			forward_offset = 18.0 * (1.0 - cos(TAU * t))
+			forward_offset = 18.0 * sin(TAU * t)
+			vertical = 18.0 * (1.0 - cos(TAU * t))
 			pitch = TAU * t
 		"SCISSORS":
-			side = 16.0 * sin(4.0 * PI * t)
-			yaw = 0.9 * sin(4.0 * PI * t)
-			roll = 0.42 * sin(4.0 * PI * t)
+			# Repeated crossing arcs; a second reference aircraft is needed for full tactical context.
+			forward_offset = 22.0 * t
+			side = 8.0 * sin(4.0 * PI * t)
+			yaw = 0.45 * sin(4.0 * PI * t)
+			roll = 0.35 * sin(4.0 * PI * t)
 		"HIGH YO-YO":
-			side = 13.0 * sin(PI * t)
-			vertical = 13.0 * sin(PI * t)
-			yaw = PI * 0.65 * smooth_t
+			# Elevated offset arc, then a smooth return toward the notional reference line.
+			forward_offset = 24.0 * t
+			side = 10.0 * sin(PI * t)
+			vertical = 12.0 * sin(PI * t)
+			yaw = 0.55 * sin(PI * t)
+			roll = -0.5 * sin(PI * t)
 		"LOW YO-YO":
-			side = 15.0 * sin(PI * t)
-			vertical = -9.0 * sin(PI * t)
-			yaw = -PI * 0.65 * smooth_t
+			forward_offset = 25.0 * t
+			side = 12.0 * sin(PI * t)
+			vertical = -8.0 * sin(PI * t)
+			yaw = -0.6 * sin(PI * t)
+			roll = 0.45 * sin(PI * t)
 		"CHANDELLE":
+			# Broad climbing turn: bank builds early and progressively rolls out as heading changes.
+			forward_offset = 12.0 * t
 			vertical = 22.0 * smooth_t
-			yaw = PI * 0.5 * smooth_t
-			roll = -0.45 * sin(PI * t)
-		"WINGOVER":
-			vertical = 19.0 * sin(PI * t)
 			yaw = PI * smooth_t
-			roll = 0.55 * sin(TAU * t)
+			roll = -0.65 * sin(PI * t)
+			pitch = 0.55 * sin(PI * t)
+		"WINGOVER":
+			# Climb to a crest, sweep the nose through a reciprocal heading, then descend to entry height.
+			vertical = 17.0 * sin(PI * t)
+			forward_offset = 8.0 * sin(PI * t)
+			yaw = PI * smooth_t
+			roll = 0.9 * sin(PI * t)
+			pitch = 0.45 * sin(TAU * t)
+			reverse_heading = true
 		"COBRA":
-			pitch = 1.35 * sin(PI * t)
-			forward_offset = -4.0 * sin(PI * t)
+			forward_offset = 10.0 * t
+			pitch = 1.45 * sin(PI * t)
+			vertical = 1.5 * sin(PI * t)
+		"PUGACHEV'S COBRA":
+			# More pronounced, brief nose-high attitude than the conventional game Cobra.
+			forward_offset = 7.0 * t
+			pitch = 2.25 * pow(maxf(0.0, sin(PI * t)), 0.55)
+			vertical = 2.0 * sin(PI * t)
 		"HERBST":
-			pitch = PI * smooth_t
-			yaw = 0.45 * sin(PI * t)
+			# Post-stall-style pitch-up and rapid vector/heading reversal; visual approximation only.
+			vertical = 8.0 * sin(PI * t)
+			side = 5.0 * sin(PI * t)
+			pitch = 1.5 * sin(PI * t)
+			yaw = PI * smooth_t
+			reverse_heading = true
 		"KULBIT":
+			# Compact, tight-radius somersault rather than the broad standard loop.
+			forward_offset = 5.0 * sin(TAU * t)
+			vertical = 5.0 * (1.0 - cos(TAU * t))
 			pitch = TAU * t
-			vertical = 5.0 * sin(TAU * t)
 		"TAIL SLIDE":
-			forward_offset = -13.0 * sin(PI * t)
-			pitch = 0.7 * sin(PI * t)
-		"REVERSE HALF-CUBAN":
-			pitch = PI * 1.5 * t
-			roll = PI * smooth_t
-			vertical = 16.0 * sin(PI * t)
+			# Rise, pause near the crest, drift backward, then rotate nose-down into recovery.
+			if t < 0.48:
+				vertical = 20.0 * sin((t / 0.48) * PI * 0.5)
+				pitch = 0.12 * (t / 0.48)
+			elif t < 0.72:
+				vertical = 20.0 - 3.0 * ((t - 0.48) / 0.24)
+				forward_offset = -3.0 * ((t - 0.48) / 0.24)
+				pitch = 0.12 + 0.75 * ((t - 0.48) / 0.24)
+			else:
+				var recover := (t - 0.72) / 0.28
+				vertical = 17.0 * (1.0 - recover)
+				forward_offset = -3.0 * (1.0 - recover)
+				pitch = 0.87 + (PI * 0.5 - 0.87) * recover
+		"REVERSE HALF-CUBAN EIGHT":
+			# Climb on a diagonal, roll through inverted, then curve down to level flight.
+			if t < 0.42:
+				forward_offset = 12.0 * t
+				vertical = 18.0 * t
+				pitch = -0.55 * t
+				roll = PI * (t / 0.42)
+			else:
+				var finish := (t - 0.42) / 0.58
+				forward_offset = 5.0 + 13.0 * sin(PI * finish * 0.5)
+				vertical = 7.6 * (1.0 - finish) - 7.0 * sin(PI * finish * 0.5)
+				pitch = -0.55 - PI * 0.5 * finish
+				yaw = PI * finish
+				reverse_heading = true
 		"VERTICAL ROLL":
-			pitch = -0.65 * sin(PI * t)
+			forward_offset = 3.0 * t
+			vertical = 22.0 * t
+			pitch = -1.35 * t
 			roll = TAU * t
-			vertical = 14.0 * sin(PI * t)
 		"FLAT SPIN":
-			yaw = TAU * t
-			roll = 0.28 * sin(TAU * t)
-			vertical = 2.0 * sin(TAU * t)
-		"HAMMERHEAD":
-			vertical = 22.0 * sin(PI * 0.5 * t)
-			pitch = PI * smooth_t
+			# Nose remains relatively high while the body autorotates and descends.
+			vertical = -11.0 * t
+			side = 2.5 * sin(TAU * 1.5 * t)
+			yaw = TAU * 1.5 * t
+			pitch = 0.75
+			roll = 0.18 * sin(TAU * 1.5 * t)
+		"HAMMERHEAD TURN":
+			# Vertical climb, compact pivot at the crest, then vertical descent.
+			if t < 0.45:
+				vertical = 20.0 * (t / 0.45)
+				pitch = -PI * 0.5 * (t / 0.45)
+			elif t < 0.62:
+				vertical = 20.0
+				pitch = -PI * 0.5
+				yaw = PI * ((t - 0.45) / 0.17)
+			else:
+				vertical = 20.0 * (1.0 - (t - 0.62) / 0.38)
+				pitch = -PI * 0.5 + PI * ((t - 0.62) / 0.38)
+			reverse_heading = true
 		"SNAP ROLL":
-			roll = TAU * 1.25 * smooth_t
-			yaw = 0.35 * sin(TAU * t)
+			forward_offset = 18.0 * t
+			var snap_phase := clampf(t / 0.48, 0.0, 1.0)
+			roll = TAU * snap_phase
+			yaw = 0.35 * sin(PI * snap_phase)
+			pitch = 0.3 * sin(PI * snap_phase)
 	var offset := named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side
 	ship.global_position = named_maneuver_start_position + offset
 	var rotation_delta := Quaternion(Vector3.RIGHT, pitch) * Quaternion(Vector3.UP, yaw) * Quaternion(Vector3.FORWARD, roll)
+	if reverse_heading and t >= 1.0:
+		rotation_delta = rotation_delta * Quaternion(Vector3.UP, PI)
 	ship.quaternion = named_maneuver_start_rotation * rotation_delta
 	named_maneuver_timer = next_timer
 	if named_maneuver_timer <= 0.0:
-		if named_maneuver == "AILERON ROLL" or named_maneuver == "LOOP" or named_maneuver == "KULBIT" or named_maneuver == "FLAT SPIN":
-			ship.quaternion = named_maneuver_start_rotation
 		named_maneuver = ""
 
 func _build_joystick(parent: Control) -> void:
@@ -839,6 +924,3 @@ func _activate_boost() -> void:
 func _activate_brake() -> void:
 	brake_timer = 1.15
 
-func _start_barrel_roll() -> void:
-	if barrel_roll_timer <= 0.0:
-		barrel_roll_timer = BARREL_ROLL_DURATION
