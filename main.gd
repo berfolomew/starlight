@@ -51,6 +51,14 @@ const SWOOP_DURATION: float = 0.725
 const SWOOP_DISTANCE: float = 22.0
 const SWOOP_BANK_ANGLE: float = 0.85
 const SWOOP_DROP_DEPTH: float = 7.0
+const PURSUIT_REVERSAL_DURATION: float = 0.95
+const PURSUIT_REVERSAL_RADIUS: float = 9.0
+var pursuit_reversal_timer: float = 0.0
+var pursuit_reversal_start_position: Vector3 = Vector3.ZERO
+var pursuit_reversal_start_rotation: Quaternion = Quaternion.IDENTITY
+var pursuit_reversal_start_forward: Vector3 = Vector3.FORWARD
+var pursuit_reversal_start_up: Vector3 = Vector3.UP
+var pursuit_reversal_controls: VBoxContainer
 var swoop_timer: float = 0.0
 var swoop_direction: float = 0.0
 var swoop_start_rotation: Quaternion = Quaternion.IDENTITY
@@ -245,11 +253,25 @@ func _update_flight(delta: float) -> void:
 			ship.quaternion = swoop_start_rotation
 			swoop_last_vertical_offset = 0.0
 
+	if pursuit_reversal_timer > 0.0:
+		var next_reversal_timer := maxf(0.0, pursuit_reversal_timer - delta)
+		var reversal_progress := 1.0 - next_reversal_timer / PURSUIT_REVERSAL_DURATION
+		var reversal_angle := PI * reversal_progress
+		# Fly a tight upward half-circle and finish facing back along the approach path.
+		var forward_arc := pursuit_reversal_start_forward * PURSUIT_REVERSAL_RADIUS * sin(reversal_angle)
+		var upward_arc := pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * (1.0 - cos(reversal_angle))
+		ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, reversal_angle)
+		ship.global_position = pursuit_reversal_start_position + forward_arc + upward_arc
+		pursuit_reversal_timer = next_reversal_timer
+		if pursuit_reversal_timer <= 0.0:
+			ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, PI)
+			ship.global_position = pursuit_reversal_start_position + pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * 2.0
+
 	if barrel_roll_timer > 0.0:
 		var roll_step := TAU * delta / BARREL_ROLL_DURATION
 		ship.rotate_object_local(Vector3.FORWARD, roll_step)
 		barrel_roll_timer = maxf(0.0, barrel_roll_timer - delta)
-	elif swoop_timer <= 0.0:
+	elif swoop_timer <= 0.0 and pursuit_reversal_timer <= 0.0:
 		ship.rotate_object_local(Vector3.RIGHT, pitch_input * PITCH_RATE * delta)
 		ship.rotate_object_local(Vector3.UP, yaw_input * YAW_RATE * delta)
 		ship.rotate_object_local(Vector3.FORWARD, (roll_input - yaw_input * 0.32) * ROLL_RATE * delta)
@@ -275,8 +297,9 @@ func _update_flight(delta: float) -> void:
 	var alignment_rate := 8.0 if brake_timer > 0.0 else VELOCITY_ALIGNMENT
 	var alignment := 1.0 - exp(-alignment_rate * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
-	ship.global_position += velocity * delta + ship.global_basis.x * (dodge_lateral_speed + swoop_lateral_speed) * delta
-	ship.global_position += Vector3.UP * swoop_vertical_delta
+	if pursuit_reversal_timer <= 0.0:
+		ship.global_position += velocity * delta + ship.global_basis.x * (dodge_lateral_speed + swoop_lateral_speed) * delta
+		ship.global_position += Vector3.UP * swoop_vertical_delta
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -352,6 +375,7 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_evasive_controls(root)
 	_add_swoop_controls(root)
+	_add_pursuit_reversal_control(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
 	speed_upgrade_button = Button.new()
@@ -486,14 +510,40 @@ func _toggle_swoop_controls() -> void:
 			child.visible = not child.visible
 
 func _start_swoop(direction: float) -> void:
-	if swoop_timer > 0.0:
+	if swoop_timer > 0.0 or pursuit_reversal_timer > 0.0:
 		return
 	swoop_direction = signf(direction)
 	swoop_start_rotation = ship.quaternion
 	swoop_last_vertical_offset = 0.0
 	swoop_timer = SWOOP_DURATION
 
-func _build_joystick(parent: Control) -> void:
+func _add_pursuit_reversal_control(parent: Control) -> void:
+	pursuit_reversal_controls = VBoxContainer.new()
+	pursuit_reversal_controls.name = "PursuitReversalControls"
+	pursuit_reversal_controls.anchor_left = 1.0
+	pursuit_reversal_controls.anchor_right = 1.0
+	pursuit_reversal_controls.anchor_top = 0.0
+	pursuit_reversal_controls.anchor_bottom = 0.0
+	pursuit_reversal_controls.offset_left = -202.0
+	pursuit_reversal_controls.offset_right = -18.0
+	pursuit_reversal_controls.offset_top = 402.0
+	pursuit_reversal_controls.offset_bottom = 458.0
+	parent.add_child(pursuit_reversal_controls)
+	var reversal_button := _make_evasive_button("PURSUIT REVERSAL")
+	reversal_button.custom_minimum_size = Vector2(184.0, 48.0)
+	reversal_button.pressed.connect(_start_pursuit_reversal)
+	pursuit_reversal_controls.add_child(reversal_button)
+
+func _start_pursuit_reversal() -> void:
+	if pursuit_reversal_timer > 0.0 or swoop_timer > 0.0 or dodge_timer > 0.0 or barrel_roll_timer > 0.0:
+		return
+	pursuit_reversal_start_position = ship.global_position
+	pursuit_reversal_start_rotation = ship.quaternion
+	pursuit_reversal_start_forward = -ship.global_basis.z.normalized()
+	pursuit_reversal_start_up = ship.global_basis.y.normalized()
+	pursuit_reversal_timer = PURSUIT_REVERSAL_DURATION
+
+func _build_joystick(parent: Control) -> void
 	joystick_caption = _make_label("FLIGHT STICK", 15)
 	joystick_caption.anchor_top = 1.0
 	joystick_caption.anchor_bottom = 1.0
