@@ -18,6 +18,7 @@ const MAX_FUEL: float = 100.0
 const TUNNEL_HALF_WIDTH: float = 118.0
 const TUNNEL_HALF_HEIGHT: float = 72.0
 const MIN_FORWARD_ALIGNMENT: float = 0.28
+const AUTO_LEVEL_RATE: float = 3.2
 
 var ship: Node3D
 var camera_rig: Node3D
@@ -301,6 +302,7 @@ func _update_flight(delta: float) -> void:
 	if named_maneuver_timer <= 0.0:
 		ship.global_position += velocity * delta
 	_enforce_forward_tunnel()
+	_auto_level_ship()
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -321,6 +323,20 @@ func _enforce_forward_tunnel() -> void:
 		var corrected_forward := forward.slerp(corridor_forward, 0.12).normalized()
 		var correction := Quaternion(forward, corrected_forward)
 		ship.global_basis = Basis(correction) * ship.global_basis
+
+func _auto_level_ship() -> void:
+	# Keep the ship's underside facing the world ground (-Y), while preserving
+	# its current forward direction. This is roll stabilization, not heading control.
+	var forward := -ship.global_basis.z.normalized()
+	var projected_ground_up := Vector3.UP - forward * Vector3.UP.dot(forward)
+	if projected_ground_up.length_squared() < 0.0001:
+		return
+	var desired_up := projected_ground_up.normalized()
+	var current_up := ship.global_basis.y.normalized()
+	var roll_error := current_up.signed_angle_to(desired_up, forward)
+	var correction_weight := 1.0 - exp(-AUTO_LEVEL_RATE * get_process_delta_time())
+	var correction := Quaternion(forward, roll_error * correction_weight)
+	ship.global_basis = Basis(correction) * ship.global_basis
 
 func _get_steering_input() -> Vector2:
 	if steering_touch_index >= 0:
