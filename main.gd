@@ -20,6 +20,14 @@ var ship: Node3D
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
+var minimap_viewport: SubViewport
+var minimap_camera_rig: Node3D
+var minimap_markers: Array[MeshInstance3D] = []
+var minimap_container: Control
+var minimap_touch_index: int = -1
+var minimap_last_touch: Vector2 = Vector2.ZERO
+var maneuver_slots: Array[Button] = []
+var maneuver_slot_values: Array[String] = ["", "", ""]
 
 var velocity: Vector3 = Vector3(0.0, 0.0, -CRUISE_SPEED)
 var current_speed: float = CRUISE_SPEED
@@ -67,16 +75,52 @@ var joystick_base: Panel
 var joystick_knob: Panel
 var joystick_caption: Label
 
+class ManeuverDragButton extends Button:
+	var maneuver_id: String = ""
+	var source_slot: int = -1
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		var payload := {"maneuver": maneuver_id, "source_slot": source_slot}
+		var preview := Label.new()
+		preview.text = text
+		preview.add_theme_font_size_override("font_size", 14)
+		set_drag_preview(preview)
+		return payload
+
+class ManeuverSlotButton extends Button:
+	var slot_index: int = -1
+	var maneuver_id: String = ""
+	var drop_handler: Callable
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		if maneuver_id == "":
+			return null
+		var payload := {"maneuver": maneuver_id, "source_slot": slot_index}
+		var preview := Label.new()
+		preview.text = text
+		preview.add_theme_font_size_override("font_size", 14)
+		set_drag_preview(preview)
+		return payload
+
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		return data is Dictionary and data.has("maneuver") and data.has("source_slot")
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		if drop_handler.is_valid():
+			drop_handler.call(data, slot_index)
+
 func _ready() -> void:
 	_setup_environment()
 	_build_ship()
 	_build_camera()
 	_build_hud()
+	_build_minimap()
 	_update_hud()
 
 func _process(delta: float) -> void:
 	_update_flight(delta)
 	_update_environment()
+	_update_minimap()
 	_update_camera(delta)
 	_update_hud()
 
@@ -271,13 +315,18 @@ func _get_steering_input() -> Vector2:
 	return Vector2(-x, y).limit_length() # Inverted turn; normal pitch.
 
 func _update_environment() -> void:
-	for object in environment_objects:
+	for object_index in range(environment_objects.size()):
+		var object := environment_objects[object_index]
 		if not is_instance_valid(object):
 			continue
-		if object.global_position.z > ship.global_position.z + 75.0:
-			object.global_position.z = ship.global_position.z - randf_range(800.0, 2200.0)
-			object.global_position.x = randf_range(-360.0, 360.0)
-			object.global_position.y = randf_range(-220.0, 220.0)
+		var relative := object.global_position - ship.global_position
+		if object_index < 300:
+			if relative.z > 85.0:
+				object.global_position = Vector3(randf_range(-360.0, 360.0), randf_range(-220.0, 220.0), ship.global_position.z - randf_range(800.0, 2200.0))
+			continue
+		var outside_bounds := absf(relative.x) > 260.0 or absf(relative.y) > 150.0 or relative.z > 85.0 or relative.z < -1750.0
+		if outside_bounds:
+			object.global_position = ship.global_position + Vector3(randf_range(-245.0, 245.0), randf_range(-135.0, 135.0), -randf_range(250.0, 1650.0))
 
 func _update_camera(delta: float) -> void:
 	# Keep one consistent ship-relative chase view in and out of maneuvers.
@@ -329,6 +378,7 @@ func _build_hud() -> void:
 	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
+	_add_maneuver_slots(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
 	speed_upgrade_button = Button.new()
@@ -404,10 +454,164 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	scroll.add_child(list)
 	var maneuvers := ["IMMELMANN TURN", "SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "PUGACHEV'S COBRA", "TAIL SLIDE", "REVERSE HALF-CUBAN EIGHT", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD TURN", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
-		var button := _make_evasive_button(_get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name)
+		var button := ManeuverDragButton.new()
+		button.maneuver_id = maneuver_name
+		button.text = _get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name
+		_style_maneuver_button(button)
 		button.custom_minimum_size = Vector2(194.0, 42.0)
 		button.pressed.connect(_start_named_maneuver.bind(maneuver_name))
 		list.add_child(button)
+
+func _style_maneuver_button(button: Button) -> void:
+	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.12, 0.22, 0.94)
+	style.border_color = Color(0.2, 0.82, 1.0, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(9)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+
+func _add_maneuver_slots(parent: Control) -> void:
+	var caption := _make_label("QUICK MANEUVERS  ·  DRAG FROM AEROBATICS", 12)
+	caption.anchor_left = 0.5
+	caption.anchor_right = 0.5
+	caption.anchor_top = 1.0
+	caption.anchor_bottom = 1.0
+	caption.offset_left = -270.0
+	caption.offset_right = 270.0
+	caption.offset_top = -112.0
+	caption.offset_bottom = -88.0
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(caption)
+	for i in range(3):
+		var slot := ManeuverSlotButton.new()
+		slot.slot_index = i
+		slot.drop_handler = Callable(self, "_handle_maneuver_drop")
+		slot.text = "＋ EMPTY SLOT"
+		slot.custom_minimum_size = Vector2(174.0, 48.0)
+		_style_maneuver_button(slot)
+		slot.anchor_left = 0.5
+		slot.anchor_right = 0.5
+		slot.anchor_top = 1.0
+		slot.anchor_bottom = 1.0
+		slot.offset_left = -270.0 + float(i) * 180.0
+		slot.offset_right = -102.0 + float(i) * 180.0
+		slot.offset_top = -82.0
+		slot.offset_bottom = -34.0
+		slot.pressed.connect(_press_maneuver_slot.bind(i))
+		parent.add_child(slot)
+		maneuver_slots.append(slot)
+
+func _refresh_maneuver_slots() -> void:
+	for i in range(maneuver_slots.size()):
+		var maneuver_name: String = maneuver_slot_values[i]
+		var slot := maneuver_slots[i] as ManeuverSlotButton
+		slot.maneuver_id = maneuver_name
+		if maneuver_name == "":
+			slot.text = "＋ EMPTY SLOT"
+		else:
+			slot.text = _get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name
+
+func _press_maneuver_slot(slot_index: int) -> void:
+	if slot_index >= 0 and slot_index < maneuver_slot_values.size() and maneuver_slot_values[slot_index] != "":
+		_start_named_maneuver(maneuver_slot_values[slot_index])
+
+func _handle_maneuver_drop(data: Dictionary, target_slot: int) -> void:
+	var maneuver_name: String = str(data.get("maneuver", ""))
+	var source_slot: int = int(data.get("source_slot", -1))
+	if maneuver_name == "" or target_slot < 0 or target_slot >= maneuver_slot_values.size():
+		return
+	if source_slot >= 0 and source_slot < maneuver_slot_values.size() and source_slot != target_slot:
+		maneuver_slot_values[source_slot] = ""
+	maneuver_slot_values[target_slot] = maneuver_name
+	_refresh_maneuver_slots()
+
+func _build_minimap() -> void:
+	var layer := get_node_or_null("FlightHUD") as CanvasLayer
+	if layer == null:
+		return
+	var root := layer.get_child(0) as Control
+	minimap_container = Panel.new()
+	minimap_container.name = "Rotatable3DMiniMap"
+	minimap_container.position = Vector2(22.0, 170.0)
+	minimap_container.size = Vector2(224.0, 176.0)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.015, 0.045, 0.09, 0.88)
+	panel_style.border_color = Color(0.18, 0.72, 0.95, 0.95)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(8)
+	minimap_container.add_theme_stylebox_override("panel", panel_style)
+	root.add_child(minimap_container)
+	var title := _make_label("3D SECTOR MAP  ·  DRAG TO ROTATE", 11)
+	title.position = Vector2(8.0, 5.0)
+	title.size = Vector2(208.0, 20.0)
+	minimap_container.add_child(title)
+	var viewport_container := SubViewportContainer.new()
+	viewport_container.position = Vector2(5.0, 26.0)
+	viewport_container.size = Vector2(210.0, 144.0)
+	viewport_container.stretch = true
+	minimap_container.add_child(viewport_container)
+	minimap_viewport = SubViewport.new()
+	minimap_viewport.size = Vector2i(420, 288)
+	minimap_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	minimap_viewport.transparent_bg = true
+	viewport_container.add_child(minimap_viewport)
+	var map_world := Node3D.new()
+	minimap_viewport.add_child(map_world)
+	var map_light := DirectionalLight3D.new()
+	map_light.rotation_degrees = Vector3(-45.0, -25.0, 0.0)
+	map_world.add_child(map_light)
+	minimap_camera_rig = Node3D.new()
+	minimap_camera_rig.position = Vector3(0.0, 95.0, 520.0)
+	map_world.add_child(minimap_camera_rig)
+	var map_camera := Camera3D.new()
+	map_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	map_camera.fov = 62.0
+	map_camera.current = true
+	minimap_camera_rig.add_child(map_camera)
+	map_camera.look_at(Vector3.ZERO, Vector3.UP)
+	var ship_marker := MeshInstance3D.new()
+	var ship_marker_mesh := BoxMesh.new()
+	ship_marker_mesh.size = Vector3(9.0, 4.0, 20.0)
+	ship_marker.mesh = ship_marker_mesh
+	var ship_marker_material := StandardMaterial3D.new()
+	ship_marker_material.albedo_color = Color(0.2, 0.95, 1.0)
+	ship_marker_material.emission_enabled = true
+	ship_marker_material.emission = Color(0.05, 0.55, 0.9)
+	ship_marker.material_override = ship_marker_material
+	map_world.add_child(ship_marker)
+	for i in range(120):
+		var marker := MeshInstance3D.new()
+		var marker_mesh := SphereMesh.new()
+		marker_mesh.radius = 2.5
+		marker_mesh.height = 5.0
+		marker.mesh = marker_mesh
+		var marker_material := StandardMaterial3D.new()
+		marker_material.albedo_color = Color(0.72, 0.78, 0.88)
+		marker_material.emission_enabled = true
+		marker_material.emission = Color(0.16, 0.24, 0.38)
+		marker.material_override = marker_material
+		map_world.add_child(marker)
+		minimap_markers.append(marker)
+
+func _update_minimap() -> void:
+	if minimap_markers.is_empty() or not is_instance_valid(ship):
+		return
+	var meteor_index := 0
+	for object_index in range(300, environment_objects.size()):
+		if meteor_index >= minimap_markers.size():
+			break
+		var object := environment_objects[object_index]
+		var local_offset := ship.global_basis.inverse() * (object.global_position - ship.global_position)
+		minimap_markers[meteor_index].visible = true
+		minimap_markers[meteor_index].position = Vector3(local_offset.x * 0.34, local_offset.y * 0.34, -local_offset.z * 0.20)
+		meteor_index += 1
+	while meteor_index < minimap_markers.size():
+		minimap_markers[meteor_index].visible = false
+		meteor_index += 1
 
 func _get_maneuver_heading_icon(maneuver_name: String) -> String:
 	# Arrow is relative to the ship's starting heading: up = same, down = reciprocal.
@@ -715,20 +919,35 @@ func _update_hud() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and steering_touch_index < 0 and is_instance_valid(joystick_base) and joystick_base.get_global_rect().has_point(touch.position):
-			steering_touch_index = touch.index
-			steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
-			touch_steering = Vector2.ZERO
-			joystick_knob.position = Vector2(61.0, 61.0)
-			get_viewport().set_input_as_handled()
-		elif not touch.pressed and touch.index == steering_touch_index:
-			steering_touch_index = -1
-			touch_steering = Vector2.ZERO
-			joystick_knob.position = Vector2(61.0, 61.0)
-			get_viewport().set_input_as_handled()
+		if touch.pressed:
+			if minimap_touch_index < 0 and is_instance_valid(minimap_container) and minimap_container.get_global_rect().has_point(touch.position):
+				minimap_touch_index = touch.index
+				minimap_last_touch = touch.position
+				get_viewport().set_input_as_handled()
+			elif steering_touch_index < 0 and is_instance_valid(joystick_base) and joystick_base.get_global_rect().has_point(touch.position):
+				steering_touch_index = touch.index
+				steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
+				touch_steering = Vector2.ZERO
+				joystick_knob.position = Vector2(61.0, 61.0)
+				get_viewport().set_input_as_handled()
+		else:
+			if touch.index == minimap_touch_index:
+				minimap_touch_index = -1
+				get_viewport().set_input_as_handled()
+			elif touch.index == steering_touch_index:
+				steering_touch_index = -1
+				touch_steering = Vector2.ZERO
+				joystick_knob.position = Vector2(61.0, 61.0)
+				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == steering_touch_index:
+		if drag.index == minimap_touch_index:
+			var map_delta := drag.position - minimap_last_touch
+			minimap_last_touch = drag.position
+			minimap_camera_rig.rotate_y(-map_delta.x * 0.008)
+			minimap_camera_rig.rotate_object_local(Vector3.RIGHT, -map_delta.y * 0.008)
+			get_viewport().set_input_as_handled()
+		elif drag.index == steering_touch_index:
 			var drag_delta := drag.position - steering_touch_origin
 			var stick_offset := drag_delta.limit_length(62.0)
 			joystick_knob.position = Vector2(90.0, 90.0) + stick_offset - joystick_knob.size * 0.5
