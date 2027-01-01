@@ -32,6 +32,8 @@ var ship: Node3D
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
+var crashed: bool = false
+var crash_overlay: Control
 var minimap_viewport: SubViewport
 var minimap_camera_rig: Node3D
 var minimap_markers: Array[MeshInstance3D] = []
@@ -140,7 +142,11 @@ func _ready() -> void:
 	_update_hud()
 
 func _process(delta: float) -> void:
+	if crashed:
+		return
 	_update_flight(delta)
+	if _check_meteor_collisions():
+		return
 	_update_environment()
 	_update_minimap()
 	_update_camera(delta)
@@ -498,6 +504,73 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
+	_build_crash_overlay(root)
+
+func _build_crash_overlay(parent: Control) -> void:
+	crash_overlay = Control.new()
+	crash_overlay.name = "CrashOverlay"
+	crash_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	crash_overlay.visible = false
+	crash_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(crash_overlay)
+
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.015, 0.025, 0.055, 0.90)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	crash_overlay.add_child(backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	crash_overlay.add_child(center)
+
+	var content := VBoxContainer.new()
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 24)
+	content.custom_minimum_size = Vector2(320.0, 150.0)
+	center.add_child(content)
+
+	var title := Label.new()
+	title.text = "YOU CRASHED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 42)
+	title.add_theme_color_override("font_color", Color(1.0, 0.34, 0.28))
+	content.add_child(title)
+
+	var retry := Button.new()
+	retry.text = "TRY AGAIN"
+	retry.custom_minimum_size = Vector2(220.0, 62.0)
+	retry.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	retry.add_theme_font_size_override("font_size", 24)
+	retry.pressed.connect(_restart_run)
+	content.add_child(retry)
+
+func _check_meteor_collisions() -> bool:
+	if crashed or not is_instance_valid(ship):
+		return crashed
+	for object_index in range(300, environment_objects.size()):
+		var meteor := environment_objects[object_index]
+		if not is_instance_valid(meteor):
+			continue
+		# A forgiving spherical collision envelope around the ship and each meteor.
+		if meteor.global_position.distance_to(ship.global_position) <= 6.0:
+			_trigger_crash()
+			return true
+	return false
+
+func _trigger_crash() -> void:
+	crashed = true
+	boost_timer = 0.0
+	brake_timer = 0.0
+	for flame in boost_flames:
+		flame.visible = false
+	for flame in brake_flames:
+		flame.visible = false
+	if is_instance_valid(crash_overlay):
+		crash_overlay.visible = true
+
+func _restart_run() -> void:
+	get_tree().reload_current_scene()
 
 func _add_speed_upgrade_button(parent: Control) -> void:
 	speed_upgrade_button = _make_speed_stage_button(parent, "SPEED UP  0/5", -260.0, _increase_max_speed)
