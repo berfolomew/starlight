@@ -21,7 +21,7 @@ Open `project.godot` in Godot 4.8+ and run `res://main.tscn`.
 | Action | Keyboard | Touch |
 |---|---|---|
 | Pitch / yaw | W/S and A/D or arrow keys | Drag on the left half of the screen |
-| Roll | Q/E | ROLL button |
+| Roll (manual) | Q/E | Automatic bank while steering |
 | Barrel roll | B | ROLL button |
 | Increase / decrease throttle | R/F | THROTTLE + / THROTTLE - |
 | Brake | Space | BRAKE button |
