@@ -19,6 +19,12 @@ const TUNNEL_HALF_WIDTH: float = 118.0
 const TUNNEL_HALF_HEIGHT: float = 72.0
 const MIN_FORWARD_ALIGNMENT: float = 0.28
 const AUTO_LEVEL_RATE: float = 3.2
+const MAX_LATERAL_SPEED: float = 46.0
+const MAX_VERTICAL_SPEED: float = 34.0
+const SCREEN_ACCELERATION: float = 150.0
+const SCREEN_DECELERATION: float = 190.0
+const MAX_VISUAL_BANK: float = 0.62
+const MAX_VISUAL_PITCH: float = 0.16
 
 var ship: Node3D
 var camera_rig: Node3D
@@ -35,6 +41,7 @@ var maneuver_slot_values: Array[String] = ["", "", ""]
 
 var velocity: Vector3 = Vector3(0.0, 0.0, -CRUISE_SPEED)
 var current_speed: float = CRUISE_SPEED
+var arcade_velocity: Vector2 = Vector2.ZERO
 var throttle: float = 0.5
 var fuel: float = MAX_FUEL
 var boost_timer: float = 0.0
@@ -253,8 +260,6 @@ func _build_camera() -> void:
 
 func _update_flight(delta: float) -> void:
 	var steering := _get_steering_input()
-	var pitch_input := steering.y
-	var yaw_input := steering.x
 	var roll_input := 0.0
 	if Input.is_key_pressed(KEY_Q):
 		roll_input -= 1.0
@@ -273,36 +278,56 @@ func _update_flight(delta: float) -> void:
 	if named_maneuver_timer > 0.0:
 		_update_named_maneuver(delta)
 
-	if named_maneuver_timer <= 0.0:
-		ship.rotate_object_local(Vector3.RIGHT, pitch_input * PITCH_RATE * delta)
-		ship.rotate_object_local(Vector3.UP, yaw_input * YAW_RATE * delta)
-		ship.rotate_object_local(Vector3.FORWARD, (roll_input - yaw_input * 0.32) * ROLL_RATE * delta)
-
 	var effective_max_speed := _get_effective_max_speed()
 	var target_speed := lerpf(MIN_SPEED, effective_max_speed, throttle)
 	if boost_timer > 0.0 and fuel > 0.0:
 		target_speed = effective_max_speed + BOOST_SPEED_BONUS
-	if brake_timer > 0.0:
+	if brake_timer > 0.0 or fuel <= 0.0:
 		target_speed = 0.0
+
 	var brake_pitch_target := 0.58 if brake_timer > 0.0 else 0.0
-	var next_brake_pitch := move_toward(brake_pitch, brake_pitch_target, 2.8 * delta)
-	ship.rotate_object_local(Vector3.RIGHT, next_brake_pitch - brake_pitch)
-	brake_pitch = next_brake_pitch
+	brake_pitch = move_toward(brake_pitch, brake_pitch_target, 2.8 * delta)
 	for flame in brake_flames:
 		flame.visible = brake_timer > 0.0
-	if fuel <= 0.0:
-		target_speed = 0.0
 
 	var deceleration := BRAKE_DECELERATION if brake_timer > 0.0 or fuel <= 0.0 else ACCELERATION
 	current_speed = move_toward(current_speed, target_speed, deceleration * delta)
-	var forward_velocity := -ship.global_basis.z * current_speed
-	var alignment_rate := 8.0 if brake_timer > 0.0 else VELOCITY_ALIGNMENT
-	var alignment := 1.0 - exp(-alignment_rate * delta)
-	velocity = velocity.lerp(forward_velocity, alignment)
+
 	if named_maneuver_timer <= 0.0:
-		ship.global_position += velocity * delta
+		# Star Fox-style on-rails movement: the ship moves directly through a
+		# bounded screen-space flight area while forward travel remains automatic.
+		var target_screen_velocity := Vector2(
+			steering.x * MAX_LATERAL_SPEED,
+			steering.y * MAX_VERTICAL_SPEED
+		)
+		var screen_acceleration := SCREEN_ACCELERATION if steering.length_squared() > 0.001 else SCREEN_DECELERATION
+		arcade_velocity = arcade_velocity.move_toward(target_screen_velocity, screen_acceleration * delta)
+
+		var position := ship.global_position
+		position.x += arcade_velocity.x * delta
+		position.y += arcade_velocity.y * delta
+		position.x = clampf(position.x, -TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH)
+		position.y = clampf(position.y, -TUNNEL_HALF_HEIGHT, TUNNEL_HALF_HEIGHT)
+		if absf(position.x) >= TUNNEL_HALF_WIDTH:
+			arcade_velocity.x = 0.0
+		if absf(position.y) >= TUNNEL_HALF_HEIGHT:
+			arcade_velocity.y = 0.0
+		position.z -= current_speed * delta
+		ship.global_position = position
+
+		# Bank and pitch communicate movement, but never steer the flight corridor.
+		var bank_angle := clampf(-steering.x * MAX_VISUAL_BANK + roll_input * 0.42, -0.85, 0.85)
+		var pitch_angle := -steering.y * MAX_VISUAL_PITCH + brake_pitch
+		var visual_rotation := Quaternion(Vector3.FORWARD, bank_angle) * Quaternion(Vector3.RIGHT, pitch_angle)
+		ship.global_basis = Basis(visual_rotation)
+	else:
+		# Keep the maneuver's authored path and attitude independent of normal steering.
+		arcade_velocity = arcade_velocity.move_toward(Vector2.ZERO, SCREEN_DECELERATION * delta)
+
+	velocity = Vector3(arcade_velocity.x, arcade_velocity.y, -current_speed)
 	_enforce_forward_tunnel()
-	_auto_level_ship()
+	if named_maneuver_timer <= 0.0:
+		_auto_level_ship()
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -316,7 +341,10 @@ func _enforce_forward_tunnel() -> void:
 	position.y = clampf(position.y, -TUNNEL_HALF_HEIGHT, TUNNEL_HALF_HEIGHT)
 	ship.global_position = position
 
-	# Prevent the ship's nose from crossing into a sideways or reverse heading.
+	# The on-rails flight path remains forward; authored maneuvers may
+	# temporarily point the nose elsewhere without being forcibly redirected.
+	if named_maneuver_timer > 0.0:
+		return
 	var forward := -ship.global_basis.z.normalized()
 	var corridor_forward := Vector3(0.0, 0.0, -1.0)
 	if forward.dot(corridor_forward) < MIN_FORWARD_ALIGNMENT:
@@ -325,8 +353,10 @@ func _enforce_forward_tunnel() -> void:
 		ship.global_basis = Basis(correction) * ship.global_basis
 
 func _auto_level_ship() -> void:
-	# Keep the ship's underside facing the world ground (-Y), while preserving
-	# its current forward direction. This is roll stabilization, not heading control.
+	# The camera stays world-up; this only stabilizes the ship's underside.
+	# Authored aerobatics are allowed to roll freely, then normal flight levels out.
+	if named_maneuver_timer > 0.0:
+		return
 	var forward := -ship.global_basis.z.normalized()
 	var projected_ground_up := Vector3.UP - forward * Vector3.UP.dot(forward)
 	if projected_ground_up.length_squared() < 0.0001:
@@ -340,7 +370,7 @@ func _auto_level_ship() -> void:
 
 func _get_steering_input() -> Vector2:
 	if steering_touch_index >= 0:
-		return Vector2(-touch_steering.x, touch_steering.y) # Inverted turn; normal pitch.
+		return touch_steering.limit_length()
 	var x := 0.0
 	var y := 0.0
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -351,7 +381,7 @@ func _get_steering_input() -> Vector2:
 		y += 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		y -= 1.0
-	return Vector2(-x, y).limit_length() # Inverted turn; normal pitch.
+	return Vector2(x, y).limit_length()
 
 func _update_environment() -> void:
 	for object_index in range(environment_objects.size()):
@@ -368,15 +398,18 @@ func _update_environment() -> void:
 			object.global_position = ship.global_position + Vector3(randf_range(-TUNNEL_HALF_WIDTH + 8.0, TUNNEL_HALF_WIDTH - 8.0), randf_range(-TUNNEL_HALF_HEIGHT + 8.0, TUNNEL_HALF_HEIGHT - 8.0), -randf_range(250.0, 1650.0))
 
 func _update_camera(delta: float) -> void:
-	# Keep one consistent ship-relative chase view in and out of maneuvers.
-	# The rig follows the ship's full orientation, so the camera finishes each
-	# figure behind the ship, aligned with its new heading, without a view snap.
-	var desired_transform := ship.global_transform
-	camera_rig.global_transform = camera_rig.global_transform.interpolate_with(desired_transform, 1.0 - exp(-8.0 * delta))
-	camera.look_at(
-		ship.global_position - ship.global_basis.z * 18.0,
-		ship.global_basis.y
-	)
+	# Chase the ship's position and heading, but derive camera-up from world-up.
+	# A barrel roll can rotate the ship without rolling the player's viewpoint.
+	var forward := -ship.global_basis.z.normalized()
+	var camera_up := Vector3.UP - forward * Vector3.UP.dot(forward)
+	if camera_up.length_squared() < 0.0001:
+		camera_up = Vector3.FORWARD - forward * Vector3.FORWARD.dot(forward)
+	camera_up = camera_up.normalized()
+	var desired_basis := Basis.looking_at(forward, camera_up)
+	var follow_weight := 1.0 - exp(-8.0 * delta)
+	camera_rig.global_position = camera_rig.global_position.lerp(ship.global_position, follow_weight)
+	camera_rig.global_basis = camera_rig.global_basis.slerp(desired_basis, follow_weight)
+	camera.look_at(ship.global_position + forward * 18.0, camera_up)
 	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() + BOOST_SPEED_BONUS), 0.0, 1.0))
 
 func _build_hud() -> void:
