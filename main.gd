@@ -876,16 +876,10 @@ func _update_named_maneuver(delta: float) -> void:
 			roll = 0.9 * sin(PI * t)
 			pitch = 0.45 * sin(TAU * t)
 		"PUGACHEV'S COBRA":
-			# Dramatic vertical rise toward the top of the view, followed by a
-			# deliberately abrupt drop back to the entry line.
+			# Restore the original compact pitch-up and recovery motion.
 			forward_offset = 7.0 * t
 			pitch = 2.25 * pow(maxf(0.0, sin(PI * t)), 0.55)
-			if t < 0.78:
-				var climb_progress := t / 0.78
-				vertical = 92.0 * (climb_progress * climb_progress * (3.0 - 2.0 * climb_progress))
-			else:
-				var snap_progress := (t - 0.78) / 0.22
-				vertical = 92.0 * (1.0 - pow(snap_progress, 0.38))
+			vertical = 2.0 * sin(PI * t)
 		"HERBST":
 			# Post-stall-style pitch-up and rapid vector/heading reversal; visual approximation only.
 			vertical = 8.0 * sin(PI * t)
@@ -966,7 +960,8 @@ func _update_named_maneuver(delta: float) -> void:
 			roll = TAU * snap_phase
 			yaw = 0.35 * sin(PI * snap_phase)
 			pitch = 0.3 * sin(PI * snap_phase)
-	var offset := (named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side) * maneuver_path_scale
+	var path_scale := 1.0 if named_maneuver == "PUGACHEV'S COBRA" else maneuver_path_scale
+	var offset := (named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side) * path_scale
 	ship.global_position = named_maneuver_start_position + offset
 	var rotation_delta := Quaternion(Vector3.RIGHT, pitch) * Quaternion(Vector3.UP, yaw) * Quaternion(Vector3.FORWARD, roll)
 	ship.quaternion = named_maneuver_start_rotation * rotation_delta
