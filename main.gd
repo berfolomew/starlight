@@ -827,14 +827,14 @@ func _select_target_at_screen_position(screen_position: Vector2) -> void:
 		var meteor := environment_objects[object_index]
 		if not is_instance_valid(meteor) or not meteor.visible:
 			continue
-		var to_meteor := meteor.global_position - ship.global_position
-		var distance := to_meteor.length()
-		if distance <= 0.1 or forward.dot(to_meteor / distance) < cos(deg_to_rad(18.0)):
-			continue
+		# Selection is based on what the player actually tapped on screen.
+		# Do not apply the gun's forward firing arc here: a meteor can be
+		# selected anywhere inside the reticle and remain locked while out of range.
 		var projected := camera.unproject_position(meteor.global_position)
 		if not camera.is_position_behind(meteor.global_position) and projected.distance_to(viewport_center) <= 237.0:
 			var meteor_mesh := meteor.mesh as SphereMesh
-			var hit_radius := clampf((meteor_mesh.radius if meteor_mesh != null else 3.0) * 7.0, 20.0, 42.0)
+			# A generous touch hit area makes small/distant meteors selectable.
+			var hit_radius := clampf((meteor_mesh.radius if meteor_mesh != null else 3.0) * 10.5, 30.0, 63.0)
 			var tap_distance := projected.distance_to(screen_position)
 			if tap_distance <= hit_radius and tap_distance < best_distance:
 				best_distance = tap_distance
