@@ -693,7 +693,7 @@ func _update_named_maneuver(delta: float) -> void:
 			ship.quaternion = named_maneuver_start_rotation
 		named_maneuver = ""
 
-func _build_joystick(parent: Control) -> void
+func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 15)
 	joystick_caption.anchor_top = 1.0
 	joystick_caption.anchor_bottom = 1.0
