@@ -438,7 +438,7 @@ func _build_hud() -> void:
 	throttle_label.size = Vector2(300.0, 30.0)
 	root.add_child(throttle_label)
 
-	hint_label = _make_label("DRAG LEFT SIDE TO STEER  ·  W/S PITCH  ·  A/D YAW  ·  Q/E ROLL\nR/F THROTTLE  ·  SPACE BRAKE  ·  SHIFT BOOST", 14)
+	hint_label = _make_label("DRAG STICK TO STEER  ·  Q/E ROLL  ·  R/F THROTTLE  ·  SPACE BRAKE  ·  SHIFT BOOST", 13)
 	hint_label.position = Vector2(22.0, -62.0)
 	hint_label.anchor_top = 1.0
 	hint_label.anchor_bottom = 1.0
@@ -446,11 +446,10 @@ func _build_hud() -> void:
 	root.add_child(hint_label)
 
 	_build_joystick(root)
-	_add_hud_button(root, "BARREL ROLL", Vector2(-142.0, -202.0), _start_barrel_roll)
-	_add_hud_button(root, "BOOST", Vector2(-142.0, -142.0), _activate_boost)
-	_add_hud_button(root, "BRAKE", Vector2(-142.0, -82.0), _activate_brake)
-	_add_hud_button(root, "THROTTLE +", Vector2(-284.0, -142.0), _increase_throttle)
-	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
+	_add_hud_button_left(root, "−", Vector2(28.0, -248.0), _decrease_throttle)
+	_add_hud_button_left(root, "+", Vector2(132.0, -248.0), _increase_throttle)
+	_add_hud_button(root, "BOOST", Vector2(-284.0, -142.0), _activate_boost)
+	_add_hud_button(root, "BRAKE", Vector2(-142.0, -142.0), _activate_brake)
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
@@ -527,7 +526,7 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
+	var maneuvers := ["BARREL ROLL", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := ManeuverDragButton.new()
 		button.maneuver_id = maneuver_name
@@ -712,7 +711,10 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 	named_maneuver_start_up = ship.global_basis.y.normalized()
 	named_maneuver_start_right = ship.global_basis.x.normalized()
 	named_maneuver_duration = 2.0
-	if maneuver_name in ["AILERON ROLL", "SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
+	if maneuver_name == "BARREL ROLL":
+		# Three times the previous angular speed: complete the roll in one third the time.
+		named_maneuver_duration = 2.0 / 3.0
+	elif maneuver_name in ["AILERON ROLL", "SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
 		named_maneuver_duration = 1.25
 	elif maneuver_name in ["LOOP", "KULBIT", "FLAT SPIN", "TAIL SLIDE"]:
 		named_maneuver_duration = 2.5
@@ -893,13 +895,13 @@ func _update_named_maneuver(delta: float) -> void:
 		named_maneuver = ""
 
 func _build_joystick(parent: Control) -> void:
-	joystick_caption = _make_label("FLIGHT STICK", 15)
+	joystick_caption = _make_label("FLIGHT STICK", 11)
 	joystick_caption.anchor_top = 1.0
 	joystick_caption.anchor_bottom = 1.0
-	joystick_caption.offset_left = 28.0
-	joystick_caption.offset_right = 220.0
-	joystick_caption.offset_top = -276.0
-	joystick_caption.offset_bottom = -250.0
+	joystick_caption.offset_left = 24.0
+	joystick_caption.offset_right = 134.0
+	joystick_caption.offset_top = -390.0
+	joystick_caption.offset_bottom = -370.0
 	joystick_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(joystick_caption)
 
@@ -908,37 +910,37 @@ func _build_joystick(parent: Control) -> void:
 	joystick_base.anchor_top = 1.0
 	joystick_base.anchor_bottom = 1.0
 	joystick_base.offset_left = 34.0
-	joystick_base.offset_right = 214.0
-	joystick_base.offset_top = -238.0
-	joystick_base.offset_bottom = -58.0
+	joystick_base.offset_right = 124.0
+	joystick_base.offset_top = -368.0
+	joystick_base.offset_bottom = -278.0
 	var base_style := StyleBoxFlat.new()
 	base_style.bg_color = Color(0.025, 0.09, 0.16, 0.48)
 	base_style.border_color = Color(0.25, 0.72, 0.92, 0.9)
 	base_style.set_border_width_all(3)
-	base_style.set_corner_radius_all(90)
+	base_style.set_corner_radius_all(45)
 	joystick_base.add_theme_stylebox_override("panel", base_style)
 	parent.add_child(joystick_base)
 
 	var axis_hint := _make_label("PITCH", 11)
-	axis_hint.position = Vector2(62.0, 8.0)
-	axis_hint.size = Vector2(56.0, 18.0)
+	axis_hint.position = Vector2(20.0, 2.0)
+	axis_hint.size = Vector2(50.0, 14.0)
 	axis_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	joystick_base.add_child(axis_hint)
 	var turn_hint := _make_label("TURN", 11)
-	turn_hint.position = Vector2(67.0, 154.0)
-	turn_hint.size = Vector2(46.0, 18.0)
+	turn_hint.position = Vector2(22.0, 72.0)
+	turn_hint.size = Vector2(46.0, 14.0)
 	turn_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	joystick_base.add_child(turn_hint)
 
 	joystick_knob = Panel.new()
 	joystick_knob.name = "FlightStickKnob"
-	joystick_knob.position = Vector2(61.0, 61.0)
-	joystick_knob.size = Vector2(58.0, 58.0)
+	joystick_knob.position = Vector2(30.5, 30.5)
+	joystick_knob.size = Vector2(29.0, 29.0)
 	var knob_style := StyleBoxFlat.new()
 	knob_style.bg_color = Color(0.12, 0.58, 0.82, 0.95)
 	knob_style.border_color = Color(0.72, 0.94, 1.0, 1.0)
 	knob_style.set_border_width_all(2)
-	knob_style.set_corner_radius_all(29)
+	knob_style.set_corner_radius_all(15)
 	joystick_knob.add_theme_stylebox_override("panel", knob_style)
 	joystick_base.add_child(joystick_knob)
 
@@ -977,6 +979,31 @@ func _add_hud_button(parent: Control, text_value: String, bottom_right_offset: V
 	button.offset_bottom = bottom_right_offset.y + 48.0
 	parent.add_child(button)
 
+func _add_hud_button_left(parent: Control, text_value: String, bottom_left_offset: Vector2, callback: Callable) -> void:
+	var button := Button.new()
+	button.text = text_value
+	button.custom_minimum_size = Vector2(96.0, 44.0)
+	button.add_theme_font_size_override("font_size", 22)
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.12, 0.22, 0.92)
+	style.border_color = Color(0.16, 0.68, 0.85, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(9)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	button.pressed.connect(callback)
+	button.anchor_left = 0.0
+	button.anchor_right = 0.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.offset_left = bottom_left_offset.x
+	button.offset_right = bottom_left_offset.x + 96.0
+	button.offset_top = bottom_left_offset.y
+	button.offset_bottom = bottom_left_offset.y + 44.0
+	parent.add_child(button)
+
 func _update_hud() -> void:
 	if not is_instance_valid(speed_label):
 		return
@@ -1004,7 +1031,7 @@ func _input(event: InputEvent) -> void:
 				steering_touch_index = touch.index
 				steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
 				touch_steering = Vector2.ZERO
-				joystick_knob.position = Vector2(61.0, 61.0)
+				joystick_knob.position = Vector2(30.5, 30.5)
 				get_viewport().set_input_as_handled()
 		else:
 			if touch.index == minimap_touch_index:
@@ -1025,12 +1052,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif drag.index == steering_touch_index:
 			var drag_delta := drag.position - steering_touch_origin
-			var stick_offset := drag_delta.limit_length(62.0)
-			joystick_knob.position = Vector2(90.0, 90.0) + stick_offset - joystick_knob.size * 0.5
-			if drag_delta.length() < 9.0:
+			var stick_offset := drag_delta.limit_length(31.0)
+			joystick_knob.position = Vector2(45.0, 45.0) + stick_offset - joystick_knob.size * 0.5
+			if drag_delta.length() < 5.0:
 				touch_steering = Vector2.ZERO
 			else:
-				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 62.0
+				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 31.0
 				touch_steering = touch_steering.limit_length()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
