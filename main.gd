@@ -47,10 +47,10 @@ const DODGE_DURATION: float = 0.82
 const DODGE_DISTANCE: float = 22.0
 var dodge_timer: float = 0.0
 var dodge_direction: float = 0.0
-const SWOOP_DURATION: float = 1.2
-const SWOOP_DISTANCE: float = 36.0
-const SWOOP_BANK_ANGLE: float = 0.95
-const SWOOP_DROP_DEPTH: float = 9.0
+const SWOOP_DURATION: float = 1.45
+const SWOOP_DISTANCE: float = 22.0
+const SWOOP_BANK_ANGLE: float = 0.85
+const SWOOP_DROP_DEPTH: float = 7.0
 var swoop_timer: float = 0.0
 var swoop_direction: float = 0.0
 var swoop_start_rotation: Quaternion = Quaternion.IDENTITY
@@ -226,10 +226,15 @@ func _update_flight(delta: float) -> void:
 	if swoop_timer > 0.0:
 		var next_swoop_timer := maxf(0.0, swoop_timer - delta)
 		var swoop_progress := 1.0 - next_swoop_timer / SWOOP_DURATION
-		var swoop_envelope := sin(PI * swoop_progress)
-		swoop_lateral_speed = swoop_direction * SWOOP_DISTANCE * PI / (2.0 * SWOOP_DURATION) * sin(PI * (1.0 - swoop_progress))
-		# Dip below the starting altitude, sweep sideways, then rise back to the exact height.
-		var vertical_offset := -SWOOP_DROP_DEPTH * pow(swoop_envelope, 1.15)
+		# Hold the low part of the swoop longer, then make a later upward recovery.
+		var drop_phase := clampf(swoop_progress / 0.68, 0.0, 1.0)
+		var recovery_phase := clampf((swoop_progress - 0.68) / 0.32, 0.0, 1.0)
+		var drop_curve := drop_phase * drop_phase * (3.0 - 2.0 * drop_phase)
+		var recovery_curve := recovery_phase * recovery_phase * (3.0 - 2.0 * recovery_phase)
+		var swoop_envelope := drop_curve * (1.0 - recovery_curve)
+		swoop_lateral_speed = swoop_direction * SWOOP_DISTANCE * PI / (2.0 * SWOOP_DURATION) * sin(PI * swoop_progress)
+		# Stay low through most of the sideways sweep, then return to starting altitude.
+		var vertical_offset := -SWOOP_DROP_DEPTH * swoop_envelope
 		swoop_vertical_delta = vertical_offset - swoop_last_vertical_offset
 		swoop_last_vertical_offset = vertical_offset
 		# Roll into the drop, then restore the exact starting attitude without changing heading.
