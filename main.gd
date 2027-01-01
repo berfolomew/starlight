@@ -47,12 +47,14 @@ const DODGE_DURATION: float = 0.82
 const DODGE_DISTANCE: float = 22.0
 var dodge_timer: float = 0.0
 var dodge_direction: float = 0.0
-const SWOOP_DURATION: float = 0.95
-const SWOOP_DISTANCE: float = 28.0
-const SWOOP_BANK_ANGLE: float = 0.65
+const SWOOP_DURATION: float = 1.2
+const SWOOP_DISTANCE: float = 36.0
+const SWOOP_BANK_ANGLE: float = 0.95
+const SWOOP_DROP_DEPTH: float = 9.0
 var swoop_timer: float = 0.0
 var swoop_direction: float = 0.0
 var swoop_start_rotation: Quaternion = Quaternion.IDENTITY
+var swoop_last_vertical_offset: float = 0.0
 var swoop_controls: VBoxContainer
 var joystick_base: Panel
 var joystick_knob: Panel
@@ -220,16 +222,23 @@ func _update_flight(delta: float) -> void:
 		dodge_timer = maxf(0.0, dodge_timer - delta)
 
 	var swoop_lateral_speed := 0.0
+	var swoop_vertical_delta := 0.0
 	if swoop_timer > 0.0:
-		var swoop_progress := 1.0 - swoop_timer / SWOOP_DURATION
+		var next_swoop_timer := maxf(0.0, swoop_timer - delta)
+		var swoop_progress := 1.0 - next_swoop_timer / SWOOP_DURATION
 		var swoop_envelope := sin(PI * swoop_progress)
-		swoop_lateral_speed = swoop_direction * SWOOP_DISTANCE * PI / (2.0 * SWOOP_DURATION) * swoop_envelope
-		# Roll into the lateral drop, then return to the exact starting attitude.
+		swoop_lateral_speed = swoop_direction * SWOOP_DISTANCE * PI / (2.0 * SWOOP_DURATION) * sin(PI * (1.0 - swoop_progress))
+		# Dip below the starting altitude, sweep sideways, then rise back to the exact height.
+		var vertical_offset := -SWOOP_DROP_DEPTH * pow(swoop_envelope, 1.15)
+		swoop_vertical_delta = vertical_offset - swoop_last_vertical_offset
+		swoop_last_vertical_offset = vertical_offset
+		# Roll into the drop, then restore the exact starting attitude without changing heading.
 		var bank_angle := -swoop_direction * SWOOP_BANK_ANGLE * swoop_envelope
 		ship.quaternion = swoop_start_rotation * Quaternion(Vector3.FORWARD, bank_angle)
-		swoop_timer = maxf(0.0, swoop_timer - delta)
+		swoop_timer = next_swoop_timer
 		if swoop_timer <= 0.0:
 			ship.quaternion = swoop_start_rotation
+			swoop_last_vertical_offset = 0.0
 
 	if barrel_roll_timer > 0.0:
 		var roll_step := TAU * delta / BARREL_ROLL_DURATION
@@ -262,6 +271,7 @@ func _update_flight(delta: float) -> void:
 	var alignment := 1.0 - exp(-alignment_rate * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
 	ship.global_position += velocity * delta + ship.global_basis.x * (dodge_lateral_speed + swoop_lateral_speed) * delta
+	ship.global_position += Vector3.UP * swoop_vertical_delta
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -475,6 +485,7 @@ func _start_swoop(direction: float) -> void:
 		return
 	swoop_direction = signf(direction)
 	swoop_start_rotation = ship.quaternion
+	swoop_last_vertical_offset = 0.0
 	swoop_timer = SWOOP_DURATION
 
 func _build_joystick(parent: Control) -> void:
