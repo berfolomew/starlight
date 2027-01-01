@@ -455,7 +455,6 @@ func _update_named_maneuver(delta: float) -> void:
 			forward_offset = 18.0 * sin(PI * loop_phase)
 			vertical = -18.0 * (1.0 - cos(PI * loop_phase))
 			pitch = PI * loop_phase
-			reverse_heading = true
 		"BARREL ROLL":
 			# Forward-moving corkscrew: the flight path itself circles while the fuselage rolls.
 			forward_offset = 24.0 * t
@@ -502,7 +501,6 @@ func _update_named_maneuver(delta: float) -> void:
 			yaw = PI * smooth_t
 			roll = 0.9 * sin(PI * t)
 			pitch = 0.45 * sin(TAU * t)
-			reverse_heading = true
 		"COBRA":
 			forward_offset = 10.0 * t
 			pitch = 1.45 * sin(PI * t)
@@ -518,7 +516,6 @@ func _update_named_maneuver(delta: float) -> void:
 			side = 5.0 * sin(PI * t)
 			pitch = 1.5 * sin(PI * t)
 			yaw = PI * smooth_t
-			reverse_heading = true
 		"KULBIT":
 			# Compact, tight-radius somersault rather than the broad standard loop.
 			forward_offset = 5.0 * sin(TAU * t)
@@ -587,7 +584,6 @@ func _update_named_maneuver(delta: float) -> void:
 				vertical = -6.0 * (1.0 - cos(PI * 0.5 * recover))
 				pitch = PI * 0.5 * (1.0 - recover)
 				yaw = PI
-			reverse_heading = true
 		"SNAP ROLL":
 			forward_offset = 18.0 * t
 			var snap_phase := clampf(t / 0.48, 0.0, 1.0)
