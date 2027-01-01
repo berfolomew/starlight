@@ -610,8 +610,8 @@ func _build_hud() -> void:
 	_build_joystick(root)
 	_add_hud_button_left(root, "−", Vector2(40.0, -320.0), _decrease_throttle)
 	_add_hud_button_left(root, "+", Vector2(145.0, -320.0), _increase_throttle)
-	_add_hud_button(root, "BOOST", Vector2(-380.0, -485.0), _activate_boost)
-	_add_hud_button(root, "BRAKE", Vector2(-380.0, -365.0), _activate_brake)
+	_add_hud_button_near_stick(root, "BOOST", Vector2(190.0, -54.0), _activate_boost)
+	_add_hud_button_near_stick(root, "BRAKE", Vector2(190.0, 6.0), _activate_brake)
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
@@ -720,6 +720,8 @@ func _begin_launch() -> void:
 		return
 	_on_launch_selection_changed(0)
 	launch_overlay.visible = false
+	if is_instance_valid(minimap_container):
+		minimap_container.visible = false
 	launch_start_position = ship.global_position
 	launch_timer = 2.4
 
@@ -783,12 +785,12 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	area_gesture_overlay.visible = true
 	parent.add_child(area_gesture_overlay)
 	area_status_label = _make_label("DRAW A CIRCLE TO AREA STRIKE  ·  15s COOLDOWN", 12)
-	area_status_label.position = Vector2(-380.0, -270.0)
-	area_status_label.anchor_left = 1.0
-	area_status_label.anchor_right = 1.0
-	area_status_label.anchor_top = 1.0
-	area_status_label.anchor_bottom = 1.0
-	area_status_label.size = Vector2(170.0, 24.0)
+	area_status_label.position = Vector2(-250.0, 18.0)
+	area_status_label.anchor_left = 0.5
+	area_status_label.anchor_right = 0.5
+	area_status_label.anchor_top = 0.0
+	area_status_label.anchor_bottom = 0.0
+	area_status_label.size = Vector2(500.0, 28.0)
 	area_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	area_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(area_status_label)
@@ -839,7 +841,7 @@ func _complete_area_strike() -> void:
 		_launch_area_missile(meteor)
 	area_strike_cooldown = AREA_STRIKE_COOLDOWN
 	if is_instance_valid(area_status_label):
-		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED  ·  15s COOLDOWN" % targets.size()
+		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED  ·  15.0s" % targets.size()
 
 func _launch_area_missile(meteor: Node3D) -> void:
 	if not is_instance_valid(meteor) or not meteor.visible:
@@ -1288,6 +1290,7 @@ func _build_minimap() -> void:
 	var root := layer.get_child(0) as Control
 	minimap_container = Panel.new()
 	minimap_container.name = "Rotatable3DMiniMap"
+	minimap_container.visible = true
 	minimap_container.position = Vector2(22.0, 170.0)
 	minimap_container.size = Vector2(224.0, 176.0)
 	var panel_style := StyleBoxFlat.new()
@@ -1670,6 +1673,31 @@ func _add_hud_button(parent: Control, text_value: String, bottom_right_offset: V
 	button.offset_bottom = bottom_right_offset.y + 48.0
 	parent.add_child(button)
 	return button
+
+func _add_hud_button_near_stick(parent: Control, text_value: String, center_offset: Vector2, callback: Callable) -> void:
+	var button := Button.new()
+	button.text = text_value
+	button.custom_minimum_size = Vector2(122.0, 48.0)
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.12, 0.22, 0.92)
+	style.border_color = Color(0.16, 0.68, 0.85, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(9)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	button.pressed.connect(callback)
+	button.anchor_left = 0.0
+	button.anchor_right = 0.0
+	button.anchor_top = 0.5
+	button.anchor_bottom = 0.5
+	button.offset_left = center_offset.x
+	button.offset_right = center_offset.x + 122.0
+	button.offset_top = center_offset.y
+	button.offset_bottom = center_offset.y + 48.0
+	parent.add_child(button)
 
 func _add_hud_button_left(parent: Control, text_value: String, bottom_left_offset: Vector2, callback: Callable) -> void:
 	var button := Button.new()
