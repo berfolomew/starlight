@@ -9,7 +9,7 @@ const BASE_MAX_SPEED: float = 60.0
 const SPEED_UP_STAGES: int = 5
 const MANEUVERING_SPEED_STAGES: int = 5
 const SPECIAL_SPEED_STAGES: int = 5
-const BOOST_SPEED_BONUS: float = 28.0
+const BOOST_SPEED_MULTIPLIER: float = 1.5
 const ACCELERATION: float = 24.0
 const BRAKE_DECELERATION: float = 135.0
 const VELOCITY_ALIGNMENT: float = 1.65
@@ -50,6 +50,11 @@ var boost_timer: float = 0.0
 var brake_timer: float = 0.0
 var brake_pitch: float = 0.0
 var brake_flames: Array[MeshInstance3D] = []
+var boost_flames: Array[MeshInstance3D] = []
+var maneuver_camera_start_position: Vector3 = Vector3.ZERO
+var maneuver_camera_start_basis: Basis = Basis.IDENTITY
+var maneuver_camera_base_position: Vector3 = Vector3(0.0, 5.2, 12.5)
+var maneuver_path_scale: float = 0.70
 
 var steering_touch_index: int = -1
 var steering_touch_origin: Vector2 = Vector2.ZERO
@@ -240,6 +245,25 @@ func _build_ship() -> void:
 		ship.add_child(flame)
 		brake_flames.append(flame)
 
+		var boost_flame := MeshInstance3D.new()
+		var boost_mesh := CylinderMesh.new()
+		boost_mesh.top_radius = 0.10
+		boost_mesh.bottom_radius = 0.42
+		boost_mesh.height = 2.6
+		boost_flame.mesh = boost_mesh
+		boost_flame.rotation.x = PI * 0.5
+		var boost_material := StandardMaterial3D.new()
+		boost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		boost_material.albedo_color = Color(0.18, 0.72, 1.0, 0.92)
+		boost_material.emission_enabled = true
+		boost_material.emission = Color(0.08, 0.52, 1.0) * 3.0
+		boost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		boost_flame.material_override = boost_material
+		boost_flame.position = Vector3(side * 0.48, 0.0, 3.15)
+		boost_flame.visible = false
+		ship.add_child(boost_flame)
+		boost_flames.append(boost_flame)
+
 func _make_box(position: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -287,7 +311,7 @@ func _update_flight(delta: float) -> void:
 	var effective_max_speed := _get_effective_max_speed()
 	var target_speed := lerpf(MIN_SPEED, effective_max_speed, throttle)
 	if boost_timer > 0.0 and fuel > 0.0:
-		target_speed = effective_max_speed + BOOST_SPEED_BONUS
+		target_speed = effective_max_speed * BOOST_SPEED_MULTIPLIER
 	if brake_timer > 0.0 or fuel <= 0.0:
 		target_speed = 0.0
 
@@ -295,6 +319,8 @@ func _update_flight(delta: float) -> void:
 	brake_pitch = move_toward(brake_pitch, brake_pitch_target, 2.8 * delta)
 	for flame in brake_flames:
 		flame.visible = brake_timer > 0.0
+	for flame in boost_flames:
+		flame.visible = boost_timer > 0.0 and fuel > 0.0
 
 	var deceleration := BRAKE_DECELERATION if brake_timer > 0.0 or fuel <= 0.0 else ACCELERATION
 	current_speed = move_toward(current_speed, target_speed, deceleration * delta)
@@ -421,11 +447,18 @@ func _update_camera(delta: float) -> void:
 		camera_up = Vector3.FORWARD - camera_forward * Vector3.FORWARD.dot(camera_forward)
 	camera_up = camera_up.normalized()
 	var desired_basis := Basis.looking_at(camera_forward, camera_up)
-	var follow_weight := 1.0 - exp(-8.0 * delta)
-	camera_rig.global_position = camera_rig.global_position.lerp(ship.global_position, follow_weight)
-	camera_rig.global_basis = camera_rig.global_basis.slerp(desired_basis, follow_weight)
-	camera.look_at(ship.global_position + camera_forward * 18.0, camera_up)
-	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() + BOOST_SPEED_BONUS), 0.0, 1.0))
+	if named_maneuver_timer > 0.0:
+		camera_rig.global_position = maneuver_camera_start_position
+		camera_rig.global_basis = maneuver_camera_start_basis
+		var zoom_progress := sin(PI * (1.0 - named_maneuver_timer / named_maneuver_duration))
+		camera.position = maneuver_camera_base_position * (1.0 + zoom_progress)
+	else:
+		var follow_weight := 1.0 - exp(-8.0 * delta)
+		camera_rig.global_position = camera_rig.global_position.lerp(ship.global_position, follow_weight)
+		camera_rig.global_basis = camera_rig.global_basis.slerp(desired_basis, follow_weight)
+		camera.position = maneuver_camera_base_position
+		camera.look_at(ship.global_position + camera_forward * 18.0, camera_up)
+	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() * BOOST_SPEED_MULTIPLIER), 0.0, 1.0))
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -756,6 +789,12 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 		named_maneuver_duration = 2.8
 	# Special-speed stages accelerate the authored maneuver animation itself.
 	named_maneuver_duration /= _get_effective_special_speed_multiplier()
+	maneuver_camera_start_position = camera_rig.global_position
+	maneuver_camera_start_basis = camera_rig.global_basis
+	maneuver_camera_base_position = camera.position
+	maneuver_path_scale = 0.70
+	camera_rig.global_position = maneuver_camera_start_position
+	camera_rig.global_basis = maneuver_camera_start_basis
 	named_maneuver_timer = named_maneuver_duration
 
 func _start_barrel_roll() -> void:
@@ -922,13 +961,14 @@ func _update_named_maneuver(delta: float) -> void:
 			roll = TAU * snap_phase
 			yaw = 0.35 * sin(PI * snap_phase)
 			pitch = 0.3 * sin(PI * snap_phase)
-	var offset := named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side
+	var offset := (named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side) * maneuver_path_scale
 	ship.global_position = named_maneuver_start_position + offset
 	var rotation_delta := Quaternion(Vector3.RIGHT, pitch) * Quaternion(Vector3.UP, yaw) * Quaternion(Vector3.FORWARD, roll)
 	ship.quaternion = named_maneuver_start_rotation * rotation_delta
 	named_maneuver_timer = next_timer
 	if named_maneuver_timer <= 0.0:
 		named_maneuver = ""
+		camera.position = maneuver_camera_base_position
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 11)
