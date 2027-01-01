@@ -41,6 +41,12 @@ var weapon_beam_timer: float = 0.0
 var meteor_health: Dictionary = {}
 var target_reticle: Control
 var weapon_status_label: Label
+var area_strike_button: Button
+var area_status_label: Label
+var area_gesture_overlay: Control
+var area_strike_armed: bool = false
+var area_gesture_touch_index: int = -1
+var area_gesture_points: PackedVector2Array = PackedVector2Array()
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
@@ -129,6 +135,15 @@ class TargetingReticle extends Control:
 			var start_angle := float(quadrant) * PI * 0.5 + 0.22
 			var end_angle := float(quadrant) * PI * 0.5 + 1.35
 			draw_arc(size * 0.5, reticle_radius, start_angle, end_angle, 18, tint, 3.0, true)
+
+class AreaGestureOverlay extends Control:
+	var points: PackedVector2Array = PackedVector2Array()
+	var drawing: bool = false
+	func _draw() -> void:
+		if points.size() >= 2:
+			draw_polyline(points, Color(0.2, 0.9, 1.0, 0.95), 4.0, true)
+		if drawing and points.size() >= 3:
+			draw_circle(points[0], 5.0, Color(1.0, 0.8, 0.25, 0.95))
 
 class ManeuverDragButton extends Button:
 	var maneuver_id: String = ""
@@ -597,6 +612,8 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
+	_add_hud_button(root, "AREA STRIKE", Vector2(-284.0, -202.0), _toggle_area_strike_mode)
+	_build_area_gesture_overlay(root)
 	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
 	_build_win_overlay(root)
@@ -755,6 +772,105 @@ func _build_weapon_display() -> void:
 	weapon_beam.material_override = beam_material
 	weapon_beam.visible = false
 	add_child(weapon_beam)
+
+func _build_area_gesture_overlay(parent: Control) -> void:
+	area_gesture_overlay = AreaGestureOverlay.new()
+	area_gesture_overlay.name = "AreaStrikeGesture"
+	area_gesture_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	area_gesture_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(area_gesture_overlay)
+	area_status_label = _make_label("AREA STRIKE  ·  READY", 12)
+	area_status_label.position = Vector2(-284.0, -232.0)
+	area_status_label.anchor_left = 1.0
+	area_status_label.anchor_right = 1.0
+	area_status_label.anchor_top = 1.0
+	area_status_label.anchor_bottom = 1.0
+	area_status_label.size = Vector2(270.0, 24.0)
+	area_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	area_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(area_status_label)
+
+func _toggle_area_strike_mode() -> void:
+	if not launched or crashed or finished:
+		return
+	area_strike_armed = not area_strike_armed
+	if is_instance_valid(area_strike_button):
+		area_strike_button.text = "AREA STRIKE  ·  DRAW" if area_strike_armed else "AREA STRIKE"
+	if is_instance_valid(area_status_label):
+		area_status_label.text = "DRAW A CLOSED CIRCLE AROUND TARGETS" if area_strike_armed else "AREA STRIKE  ·  READY"
+	if is_instance_valid(area_gesture_overlay):
+		area_gesture_overlay.visible = area_strike_armed
+		area_gesture_overlay.queue_redraw()
+
+func _complete_area_strike() -> void:
+	if area_gesture_points.size() < 12:
+		if is_instance_valid(area_status_label):
+			area_status_label.text = "AREA STRIKE  ·  DRAW A LARGER CIRCLE"
+		return
+	var bounds := Rect2(area_gesture_points[0], Vector2.ZERO)
+	for point in area_gesture_points:
+		bounds = bounds.expand(point)
+	var center := bounds.get_center()
+	var radius := (bounds.size.x + bounds.size.y) * 0.25
+	var closure_distance := area_gesture_points[0].distance_to(area_gesture_points[area_gesture_points.size() - 1])
+	var path_length := 0.0
+	for point_index in range(1, area_gesture_points.size()):
+		path_length += area_gesture_points[point_index - 1].distance_to(area_gesture_points[point_index])
+	if radius < 28.0 or closure_distance > maxf(38.0, radius * 0.42) or path_length < radius * 3.2:
+		if is_instance_valid(area_status_label):
+			area_status_label.text = "AREA STRIKE  ·  CLOSE THE CIRCLE"
+		return
+	var targets: Array[Node3D] = []
+	for object_index in range(300, environment_objects.size()):
+		var meteor := environment_objects[object_index]
+		if not is_instance_valid(meteor) or not meteor.visible:
+			continue
+		if camera.is_position_behind(meteor.global_position):
+			continue
+		var projected := camera.unproject_position(meteor.global_position)
+		if projected.distance_to(center) <= radius:
+			targets.append(meteor)
+	for meteor in targets:
+		_launch_area_missile(meteor)
+	if is_instance_valid(area_status_label):
+		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED" % targets.size()
+	area_strike_armed = false
+	if is_instance_valid(area_strike_button):
+		area_strike_button.text = "AREA STRIKE"
+	if is_instance_valid(area_gesture_overlay):
+		area_gesture_overlay.visible = false
+
+func _launch_area_missile(meteor: Node3D) -> void:
+	if not is_instance_valid(meteor) or not meteor.visible:
+		return
+	var missile := MeshInstance3D.new()
+	missile.name = "AreaStrikeMissile"
+	var missile_mesh := SphereMesh.new()
+	missile_mesh.radius = 0.72
+	missile_mesh.height = 1.9
+	missile.mesh = missile_mesh
+	var missile_material := StandardMaterial3D.new()
+	missile_material.albedo_color = Color(0.2, 0.9, 1.0)
+	missile_material.emission_enabled = true
+	missile_material.emission = Color(0.08, 0.65, 1.0) * 3.0
+	missile.material_override = missile_material
+	add_child(missile)
+	var target_position := meteor.global_position
+	var launch_offset := camera.global_basis.y * 24.0 + camera.global_basis.x * randf_range(-8.0, 8.0)
+	missile.global_position = target_position + launch_offset
+	missile.look_at(target_position, Vector3.UP)
+	var tween := create_tween()
+	tween.tween_property(missile, "global_position", target_position, 0.48).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tween.tween_callback(Callable(self, "_area_missile_impact").bind(meteor, missile))
+
+func _area_missile_impact(meteor: Node3D, missile: Node3D) -> void:
+	if is_instance_valid(missile):
+		missile.queue_free()
+	if is_instance_valid(meteor) and meteor.visible:
+		if active_target == meteor:
+			active_target = null
+		meteor_health.erase(meteor.get_instance_id())
+		_destroy_meteor(meteor)
 
 func _build_targeting_reticle(parent: Control) -> void:
 	target_reticle = TargetingReticle.new()
@@ -1648,12 +1764,39 @@ func _input(event: InputEvent) -> void:
 			_start_barrel_roll()
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Let GUI buttons receive touch presses first. Only taps that no Control
-	# handled are interpreted as target-selection taps in the flight view.
+	if not launched or crashed or finished:
+		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and launched and not crashed and not finished:
+		if area_strike_armed:
+			if touch.pressed and area_gesture_touch_index < 0:
+				area_gesture_touch_index = touch.index
+				area_gesture_points = PackedVector2Array([touch.position])
+				if is_instance_valid(area_gesture_overlay):
+					area_gesture_overlay.points = area_gesture_points
+					area_gesture_overlay.drawing = true
+					area_gesture_overlay.queue_redraw()
+				get_viewport().set_input_as_handled()
+			elif not touch.pressed and touch.index == area_gesture_touch_index:
+				area_gesture_points.append(touch.position)
+				_complete_area_strike()
+				area_gesture_touch_index = -1
+				if is_instance_valid(area_gesture_overlay):
+					area_gesture_overlay.drawing = false
+					area_gesture_overlay.points = PackedVector2Array()
+					area_gesture_overlay.queue_redraw()
+				get_viewport().set_input_as_handled()
+		elif touch.pressed:
 			_select_target_at_screen_position(touch.position)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and area_strike_armed:
+		var drag := event as InputEventScreenDrag
+		if drag.index == area_gesture_touch_index:
+			if area_gesture_points.is_empty() or area_gesture_points[area_gesture_points.size() - 1].distance_to(drag.position) >= 5.0:
+				area_gesture_points.append(drag.position)
+				if is_instance_valid(area_gesture_overlay):
+					area_gesture_overlay.points = area_gesture_points
+					area_gesture_overlay.queue_redraw()
 			get_viewport().set_input_as_handled()
 
 func _increase_throttle() -> void:
