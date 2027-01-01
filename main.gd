@@ -593,7 +593,7 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["BARREL ROLL", "AILERON ROLL", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
+	var maneuvers := ["BARREL ROLL", "AILERON ROLL", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "PUGACHEV'S COBRA", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := ManeuverDragButton.new()
 		button.maneuver_id = maneuver_name
@@ -782,12 +782,14 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 		# Both rolls now share the same timing: barrel roll slowed by 25%,
 		# with the aileron roll brought up to match.
 		named_maneuver_duration = (2.0 / 3.0) * 1.25
-	elif maneuver_name in ["SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
+	elif maneuver_name in ["SNAP ROLL", "PUGACHEV'S COBRA"]:
 		named_maneuver_duration = 1.25
 	elif maneuver_name in ["KULBIT", "FLAT SPIN", "TAIL SLIDE"]:
 		named_maneuver_duration = 2.5
-	elif maneuver_name in ["CHANDELLE", "WINGOVER", "HIGH YO-YO", "LOW YO-YO", "SCISSORS"]:
+	elif maneuver_name in ["CHANDELLE", "WINGOVER", "SCISSORS"]:
 		named_maneuver_duration = 2.8
+	elif maneuver_name in ["HIGH YO-YO", "LOW YO-YO"]:
+		named_maneuver_duration = 2.8 / 1.25
 	# Special-speed stages accelerate the authored maneuver animation itself.
 	named_maneuver_duration /= _get_effective_special_speed_multiplier()
 	maneuver_camera_start_position = camera_rig.global_position
@@ -873,15 +875,17 @@ func _update_named_maneuver(delta: float) -> void:
 			yaw = PI * smooth_t
 			roll = 0.9 * sin(PI * t)
 			pitch = 0.45 * sin(TAU * t)
-		"COBRA":
-			forward_offset = 10.0 * t
-			pitch = 1.45 * sin(PI * t)
-			vertical = 1.5 * sin(PI * t)
 		"PUGACHEV'S COBRA":
-			# More pronounced, brief nose-high attitude than the conventional game Cobra.
+			# Dramatic vertical rise toward the top of the view, followed by a
+			# deliberately abrupt drop back to the entry line.
 			forward_offset = 7.0 * t
 			pitch = 2.25 * pow(maxf(0.0, sin(PI * t)), 0.55)
-			vertical = 2.0 * sin(PI * t)
+			if t < 0.78:
+				var climb_progress := t / 0.78
+				vertical = 92.0 * (climb_progress * climb_progress * (3.0 - 2.0 * climb_progress))
+			else:
+				var snap_progress := (t - 0.78) / 0.22
+				vertical = 92.0 * (1.0 - pow(snap_progress, 0.38))
 		"HERBST":
 			# Post-stall-style pitch-up and rapid vector/heading reversal; visual approximation only.
 			vertical = 8.0 * sin(PI * t)
