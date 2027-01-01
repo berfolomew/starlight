@@ -623,7 +623,6 @@ func _update_named_maneuver(delta: float) -> void:
 	var pitch := 0.0
 	var yaw := 0.0
 	var roll := 0.0
-	var reverse_heading := false
 	match named_maneuver:
 		"IMMELMANN TURN":
 			# Ascending half-loop, followed by a half-roll to upright on the reciprocal heading.
@@ -631,7 +630,6 @@ func _update_named_maneuver(delta: float) -> void:
 			vertical = 18.0 * (1.0 - cos(PI * t))
 			pitch = PI * t
 			roll = PI * clampf((t - 0.72) / 0.28, 0.0, 1.0)
-			reverse_heading = true
 		"SPLIT-S":
 			# Half-roll to inverted, then a descending half-loop to reciprocal upright flight.
 			var roll_phase := clampf(t / 0.28, 0.0, 1.0)
@@ -710,19 +708,21 @@ func _update_named_maneuver(delta: float) -> void:
 			vertical = 5.0 * (1.0 - cos(TAU * t))
 			pitch = TAU * t
 		"TAIL SLIDE":
-			# Rise, pause near the crest, drift backward, then rotate nose-down into recovery.
-			if t < 0.48:
-				vertical = 20.0 * sin((t / 0.48) * PI * 0.5)
-				pitch = 0.12 * (t / 0.48)
-			elif t < 0.72:
-				vertical = 20.0 - 3.0 * ((t - 0.48) / 0.24)
-				forward_offset = -3.0 * ((t - 0.48) / 0.24)
-				pitch = 0.12 + 0.75 * ((t - 0.48) / 0.24)
+			# Vertical rise, brief backward drift, nose-over, then return to level flight.
+			if t < 0.35:
+				var climb := t / 0.35
+				vertical = 20.0 * climb
+				pitch = -PI * 0.5 * climb
+			elif t < 0.55:
+				var slide := (t - 0.35) / 0.20
+				vertical = 20.0 - 2.0 * slide
+				forward_offset = -3.0 * slide
+				pitch = -PI * 0.5 + PI * slide
 			else:
-				var recover := (t - 0.72) / 0.28
-				vertical = 17.0 * (1.0 - recover)
+				var recover := (t - 0.55) / 0.45
+				vertical = 18.0 * (1.0 - recover)
 				forward_offset = -3.0 * (1.0 - recover)
-				pitch = 0.87 + (PI * 0.5 - 0.87) * recover
+				pitch = PI * 0.5 * (1.0 - recover)
 		"REVERSE HALF-CUBAN EIGHT":
 			# Climb on a diagonal, roll through inverted, then curve down to level flight.
 			if t < 0.42:
@@ -734,33 +734,42 @@ func _update_named_maneuver(delta: float) -> void:
 				var finish := (t - 0.42) / 0.58
 				forward_offset = 5.0 + 13.0 * sin(PI * finish * 0.5)
 				vertical = 7.6 * (1.0 - finish) - 7.0 * sin(PI * finish * 0.5)
-				pitch = -0.55 - PI * 0.5 * finish
+				pitch = -0.55 * (1.0 - finish)
+				roll = PI * (1.0 - finish)
 				yaw = PI * finish
-				reverse_heading = true
 		"VERTICAL ROLL":
 			forward_offset = 3.0 * t
 			vertical = 22.0 * t
 			pitch = -1.35 * t
 			roll = TAU * t
 		"FLAT SPIN":
-			# Nose remains relatively high while the body autorotates and descends.
+			# Descending, near-level autorotation with a controlled visual rollout.
 			vertical = -11.0 * t
-			side = 2.5 * sin(TAU * 1.5 * t)
-			yaw = TAU * 1.5 * t
-			pitch = 0.75
-			roll = 0.18 * sin(TAU * 1.5 * t)
+			side = 2.5 * sin(TAU * 2.0 * t)
+			yaw = TAU * 2.0 * t
+			pitch = 0.16 * (1.0 - smooth_t)
+			roll = 0.12 * sin(TAU * 2.0 * t)
 		"HAMMERHEAD TURN":
-			# Vertical climb, compact pivot at the crest, then vertical descent.
-			if t < 0.45:
-				vertical = 20.0 * (t / 0.45)
-				pitch = -PI * 0.5 * (t / 0.45)
-			elif t < 0.62:
+			# Vertical climb, pivot at the crest, vertical downline, then a quarter-loop exit.
+			if t < 0.35:
+				var climb := t / 0.35
+				vertical = 20.0 * climb
+				pitch = -PI * 0.5 * climb
+			elif t < 0.52:
 				vertical = 20.0
 				pitch = -PI * 0.5
-				yaw = PI * ((t - 0.45) / 0.17)
+				yaw = PI * ((t - 0.35) / 0.17)
+			elif t < 0.80:
+				var dive := (t - 0.52) / 0.28
+				vertical = 20.0 * (1.0 - dive)
+				pitch = -PI * 0.5 + PI * dive
+				yaw = PI
 			else:
-				vertical = 20.0 * (1.0 - (t - 0.62) / 0.38)
-				pitch = -PI * 0.5 + PI * ((t - 0.62) / 0.38)
+				var recover := (t - 0.80) / 0.20
+				forward_offset = 6.0 * sin(PI * 0.5 * recover)
+				vertical = -6.0 * (1.0 - cos(PI * 0.5 * recover))
+				pitch = PI * 0.5 * (1.0 - recover)
+				yaw = PI
 			reverse_heading = true
 		"SNAP ROLL":
 			forward_offset = 18.0 * t
@@ -771,8 +780,6 @@ func _update_named_maneuver(delta: float) -> void:
 	var offset := named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side
 	ship.global_position = named_maneuver_start_position + offset
 	var rotation_delta := Quaternion(Vector3.RIGHT, pitch) * Quaternion(Vector3.UP, yaw) * Quaternion(Vector3.FORWARD, roll)
-	if reverse_heading and t >= 1.0:
-		rotation_delta = rotation_delta * Quaternion(Vector3.UP, PI)
 	ship.quaternion = named_maneuver_start_rotation * rotation_delta
 	named_maneuver_timer = next_timer
 	if named_maneuver_timer <= 0.0:
