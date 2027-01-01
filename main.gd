@@ -327,7 +327,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == steering_touch_index:
-			touch_steering = ((drag.position - steering_touch_origin) / 105.0).limit_length()
+			touch_steering = Vector2(drag.position.x - steering_touch_origin.x, steering_touch_origin.y - drag.position.y) / 105.0\n\t\t\ttouch_steering = touch_steering.limit_length()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var key := (event as InputEventKey).keycode
