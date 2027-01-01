@@ -14,7 +14,6 @@ const VELOCITY_ALIGNMENT: float = 1.65
 const PITCH_RATE: float = 1.15
 const YAW_RATE: float = 1.25
 const ROLL_RATE: float = 1.8
-const BARREL_ROLL_DURATION: float = 0.9
 const MAX_FUEL: float = 100.0
 
 var ship: Node3D
@@ -30,7 +29,6 @@ var boost_timer: float = 0.0
 var brake_timer: float = 0.0
 var brake_pitch: float = 0.0
 var brake_flames: Array[MeshInstance3D] = []
-var barrel_roll_timer: float = 0.0
 
 var steering_touch_index: int = -1
 var steering_touch_origin: Vector2 = Vector2.ZERO
@@ -228,63 +226,7 @@ func _update_flight(delta: float) -> void:
 	brake_timer = maxf(0.0, brake_timer - delta)
 	boost_timer = maxf(0.0, boost_timer - delta)
 
-	var dodge_lateral_speed := 0.0
-	if dodge_timer > 0.0:
-		var dodge_progress := 1.0 - dodge_timer / DODGE_DURATION
-		var dodge_envelope := sin(PI * dodge_progress)
-		dodge_lateral_speed = dodge_direction * DODGE_DISTANCE * PI / (2.0 * DODGE_DURATION) * dodge_envelope
-		# Bank and yaw into the maneuver, then smoothly unwind as the sweep ends.
-		ship.rotate_object_local(Vector3.UP, dodge_direction * 1.05 * dodge_envelope * delta)
-		ship.rotate_object_local(Vector3.FORWARD, -dodge_direction * 1.35 * dodge_envelope * delta)
-		dodge_timer = maxf(0.0, dodge_timer - delta)
-
-	var swoop_lateral_speed := 0.0
-	var swoop_vertical_delta := 0.0
-	if swoop_timer > 0.0:
-		var next_swoop_timer := maxf(0.0, swoop_timer - delta)
-		var swoop_progress := 1.0 - next_swoop_timer / SWOOP_DURATION
-		# Hold the low part of the swoop longer, then make a later upward recovery.
-		var drop_phase := clampf(swoop_progress / 0.68, 0.0, 1.0)
-		var recovery_phase := clampf((swoop_progress - 0.68) / 0.32, 0.0, 1.0)
-		var drop_curve := drop_phase * drop_phase * (3.0 - 2.0 * drop_phase)
-		var recovery_curve := recovery_phase * recovery_phase * (3.0 - 2.0 * recovery_phase)
-		var swoop_envelope := drop_curve * (1.0 - recovery_curve)
-		swoop_lateral_speed = swoop_direction * SWOOP_DISTANCE * PI / (2.0 * SWOOP_DURATION) * sin(PI * swoop_progress)
-		# Stay low through most of the sideways sweep, then return to starting altitude.
-		var vertical_offset := -SWOOP_DROP_DEPTH * swoop_envelope
-		swoop_vertical_delta = vertical_offset - swoop_last_vertical_offset
-		swoop_last_vertical_offset = vertical_offset
-		# Roll into the drop, then restore the exact starting attitude without changing heading.
-		var bank_angle := -swoop_direction * SWOOP_BANK_ANGLE * swoop_envelope
-		ship.quaternion = swoop_start_rotation * Quaternion(Vector3.FORWARD, bank_angle)
-		swoop_timer = next_swoop_timer
-		if swoop_timer <= 0.0:
-			ship.quaternion = swoop_start_rotation
-			swoop_last_vertical_offset = 0.0
-
-	if named_maneuver_timer > 0.0:
-		_update_named_maneuver(delta)
-
-	if pursuit_reversal_timer > 0.0:
-		var next_reversal_timer := maxf(0.0, pursuit_reversal_timer - delta)
-		var reversal_progress := 1.0 - next_reversal_timer / PURSUIT_REVERSAL_DURATION
-		var reversal_angle := PI * reversal_progress
-		var reversal_roll := PI * clampf((reversal_progress - 0.7) / 0.3, 0.0, 1.0)
-		# Half-loop followed by a half-roll to finish upright on the reversed heading.
-		var forward_arc := pursuit_reversal_start_forward * PURSUIT_REVERSAL_RADIUS * sin(reversal_angle)
-		var upward_arc := pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * (1.0 - cos(reversal_angle))
-		ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, reversal_angle) * Quaternion(Vector3.FORWARD, reversal_roll)
-		ship.global_position = pursuit_reversal_start_position + forward_arc + upward_arc
-		pursuit_reversal_timer = next_reversal_timer
-		if pursuit_reversal_timer <= 0.0:
-			ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, PI) * Quaternion(Vector3.FORWARD, PI)
-			ship.global_position = pursuit_reversal_start_position + pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * 2.0
-
-	if barrel_roll_timer > 0.0:
-		var roll_step := TAU * delta / BARREL_ROLL_DURATION
-		ship.rotate_object_local(Vector3.FORWARD, roll_step)
-		barrel_roll_timer = maxf(0.0, barrel_roll_timer - delta)
-	elif swoop_timer <= 0.0 and pursuit_reversal_timer <= 0.0 and named_maneuver_timer <= 0.0:
+	if named_maneuver_timer <= 0.0:
 		ship.rotate_object_local(Vector3.RIGHT, pitch_input * PITCH_RATE * delta)
 		ship.rotate_object_local(Vector3.UP, yaw_input * YAW_RATE * delta)
 		ship.rotate_object_local(Vector3.FORWARD, (roll_input - yaw_input * 0.32) * ROLL_RATE * delta)
@@ -310,9 +252,8 @@ func _update_flight(delta: float) -> void:
 	var alignment_rate := 8.0 if brake_timer > 0.0 else VELOCITY_ALIGNMENT
 	var alignment := 1.0 - exp(-alignment_rate * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
-	if pursuit_reversal_timer <= 0.0 and named_maneuver_timer <= 0.0:
-		ship.global_position += velocity * delta + ship.global_basis.x * (dodge_lateral_speed + swoop_lateral_speed) * delta
-		ship.global_position += Vector3.UP * swoop_vertical_delta
+	if named_maneuver_timer <= 0.0:
+		ship.global_position += velocity * delta
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -420,39 +361,6 @@ func _increase_max_speed() -> void:
 	if speed_upgrade_stage < SPEED_UP_STAGES:
 		speed_upgrade_stage += 1
 
-func _add_evasive_controls(parent: Control) -> void:
-	evasive_controls = VBoxContainer.new()
-	evasive_controls.name = "EvasiveManeuversControls"
-	evasive_controls.anchor_left = 1.0
-	evasive_controls.anchor_right = 1.0
-	evasive_controls.anchor_top = 0.0
-	evasive_controls.anchor_bottom = 0.0
-	evasive_controls.offset_left = -202.0
-	evasive_controls.offset_right = -18.0
-	evasive_controls.offset_top = 18.0
-	evasive_controls.offset_bottom = 190.0
-	evasive_controls.add_theme_constant_override("separation", 8)
-	parent.add_child(evasive_controls)
-
-	var reveal_button := _make_evasive_button("EVASIVE MANEUVERS")
-	reveal_button.custom_minimum_size = Vector2(184.0, 48.0)
-	reveal_button.pressed.connect(_toggle_evasive_controls)
-	evasive_controls.add_child(reveal_button)
-
-	var dodge_left_button := _make_evasive_button("DODGE LEFT")
-	dodge_left_button.custom_minimum_size = Vector2(184.0, 48.0)
-	dodge_left_button.pressed.connect(_start_dodge.bind(-1.0))
-	dodge_left_button.name = "DodgeLeftButton"
-	dodge_left_button.visible = false
-	evasive_controls.add_child(dodge_left_button)
-
-	var dodge_right_button := _make_evasive_button("DODGE RIGHT")
-	dodge_right_button.custom_minimum_size = Vector2(184.0, 48.0)
-	dodge_right_button.pressed.connect(_start_dodge.bind(1.0))
-	dodge_right_button.name = "DodgeRightButton"
-	dodge_right_button.visible = false
-	evasive_controls.add_child(dodge_right_button)
-
 func _make_evasive_button(button_text: String) -> Button:
 	var button := Button.new()
 	button.text = button_text
@@ -467,92 +375,6 @@ func _make_evasive_button(button_text: String) -> Button:
 	button.add_theme_stylebox_override("hover", style)
 	button.add_theme_stylebox_override("pressed", style)
 	return button
-
-func _toggle_evasive_controls() -> void:
-	if not is_instance_valid(evasive_controls):
-		return
-	for child in evasive_controls.get_children():
-		if child is Button and (child as Button).name in ["DodgeLeftButton", "DodgeRightButton"]:
-			child.visible = not child.visible
-
-func _start_dodge(direction: float) -> void:
-	# A short lateral impulse; normal forward flight and throttle remain active.
-	dodge_direction = signf(direction)
-	dodge_timer = DODGE_DURATION
-
-func _add_swoop_controls(parent: Control) -> void:
-	swoop_controls = VBoxContainer.new()
-	swoop_controls.name = "SwoopControls"
-	swoop_controls.anchor_left = 1.0
-	swoop_controls.anchor_right = 1.0
-	swoop_controls.anchor_top = 0.0
-	swoop_controls.anchor_bottom = 0.0
-	swoop_controls.offset_left = -202.0
-	swoop_controls.offset_right = -18.0
-	swoop_controls.offset_top = 210.0
-	swoop_controls.offset_bottom = 382.0
-	swoop_controls.add_theme_constant_override("separation", 8)
-	parent.add_child(swoop_controls)
-
-	var reveal_button := _make_evasive_button("SWOOP")
-	reveal_button.custom_minimum_size = Vector2(184.0, 48.0)
-	reveal_button.pressed.connect(_toggle_swoop_controls)
-	swoop_controls.add_child(reveal_button)
-
-	var left_button := _make_evasive_button("SWOOP LEFT")
-	left_button.custom_minimum_size = Vector2(184.0, 48.0)
-	left_button.name = "SwoopLeftButton"
-	left_button.visible = false
-	left_button.pressed.connect(_start_swoop.bind(-1.0))
-	swoop_controls.add_child(left_button)
-
-	var right_button := _make_evasive_button("SWOOP RIGHT")
-	right_button.custom_minimum_size = Vector2(184.0, 48.0)
-	right_button.name = "SwoopRightButton"
-	right_button.visible = false
-	right_button.pressed.connect(_start_swoop.bind(1.0))
-	swoop_controls.add_child(right_button)
-
-func _toggle_swoop_controls() -> void:
-	if not is_instance_valid(swoop_controls):
-		return
-	for child in swoop_controls.get_children():
-		if child is Button and (child as Button).name in ["SwoopLeftButton", "SwoopRightButton"]:
-			child.visible = not child.visible
-
-func _start_swoop(direction: float) -> void:
-	if swoop_timer > 0.0 or pursuit_reversal_timer > 0.0:
-		return
-	swoop_direction = signf(direction)
-	swoop_start_rotation = ship.quaternion
-	swoop_last_vertical_offset = 0.0
-	swoop_timer = SWOOP_DURATION
-
-func _add_pursuit_reversal_control(parent: Control) -> void:
-	pursuit_reversal_controls = VBoxContainer.new()
-	pursuit_reversal_controls.name = "PursuitReversalControls"
-	pursuit_reversal_controls.anchor_left = 1.0
-	pursuit_reversal_controls.anchor_right = 1.0
-	pursuit_reversal_controls.anchor_top = 0.0
-	pursuit_reversal_controls.anchor_bottom = 0.0
-	pursuit_reversal_controls.offset_left = -202.0
-	pursuit_reversal_controls.offset_right = -18.0
-	pursuit_reversal_controls.offset_top = 402.0
-	pursuit_reversal_controls.offset_bottom = 458.0
-	parent.add_child(pursuit_reversal_controls)
-	var reversal_button := _make_evasive_button("IMMELMANN TURN")
-	reversal_button.custom_minimum_size = Vector2(184.0, 48.0)
-	reversal_button.pressed.connect(_start_pursuit_reversal)
-	pursuit_reversal_controls.add_child(reversal_button)
-
-func _start_pursuit_reversal() -> void:
-	if pursuit_reversal_timer > 0.0 or swoop_timer > 0.0 or dodge_timer > 0.0 or barrel_roll_timer > 0.0:
-		return
-	pursuit_reversal_start_position = ship.global_position
-	pursuit_reversal_start_rotation = ship.quaternion
-	pursuit_reversal_start_forward = -ship.global_basis.z.normalized()
-	pursuit_reversal_start_up = ship.global_basis.y.normalized()
-	pursuit_reversal_timer = PURSUIT_REVERSAL_DURATION
 
 func _add_aerobatics_menu(parent: Control) -> void:
 	aerobatics_panel = VBoxContainer.new()
@@ -593,7 +415,7 @@ func _toggle_aerobatics_menu() -> void:
 		(aerobatics_panel.get_child(0) as Button).text = "AEROBATICS  -" if scroll.visible else "AEROBATICS  +"
 
 func _start_named_maneuver(maneuver_name: String) -> void:
-	if named_maneuver_timer > 0.0 or pursuit_reversal_timer > 0.0 or swoop_timer > 0.0 or dodge_timer > 0.0 or barrel_roll_timer > 0.0:
+	if named_maneuver_timer > 0.0:
 		return
 	named_maneuver = maneuver_name
 	named_maneuver_start_position = ship.global_position
@@ -915,7 +737,7 @@ func _input(event: InputEvent) -> void:
 		var key := (event as InputEventKey).keycode
 		if key == KEY_SHIFT:
 			_activate_boost()
-		elif key == KEY_B and barrel_roll_timer <= 0.0:
+		elif key == KEY_B:
 			_start_barrel_roll()
 
 func _increase_throttle() -> void:
