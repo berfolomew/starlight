@@ -315,10 +315,15 @@ func _get_steering_input() -> Vector2:
 	return Vector2(-x, y).limit_length() # Inverted turn; normal pitch.
 
 func _update_environment() -> void:
-	for object in environment_objects:
+	for object_index in range(environment_objects.size()):
+		var object := environment_objects[object_index]
 		if not is_instance_valid(object):
 			continue
 		var relative := object.global_position - ship.global_position
+		if object_index < 300:
+			if relative.z > 85.0:
+				object.global_position = Vector3(randf_range(-360.0, 360.0), randf_range(-220.0, 220.0), ship.global_position.z - randf_range(800.0, 2200.0))
+			continue
 		var outside_bounds := absf(relative.x) > 260.0 or absf(relative.y) > 150.0 or relative.z > 85.0 or relative.z < -1750.0
 		if outside_bounds:
 			object.global_position = ship.global_position + Vector3(randf_range(-245.0, 245.0), randf_range(-135.0, 135.0), -randf_range(250.0, 1650.0))
