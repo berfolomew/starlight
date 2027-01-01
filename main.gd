@@ -37,6 +37,9 @@ var speed_label: Label
 var flight_label: Label
 var hint_label: Label
 var throttle_label: Label
+var joystick_base: Panel
+var joystick_knob: Panel
+var joystick_caption: Label
 
 func _ready() -> void:
 	_setup_environment()
@@ -259,11 +262,62 @@ func _build_hud() -> void:
 	hint_label.size = Vector2(650.0, 54.0)
 	root.add_child(hint_label)
 
-	_add_hud_button(root, "ROLL", Vector2(-142.0, -202.0), _start_barrel_roll)
+	_build_joystick(root)
+	_add_hud_button(root, "BARREL ROLL", Vector2(-142.0, -202.0), _start_barrel_roll)
 	_add_hud_button(root, "BOOST", Vector2(-142.0, -142.0), _activate_boost)
 	_add_hud_button(root, "BRAKE", Vector2(-142.0, -82.0), _activate_brake)
 	_add_hud_button(root, "THROTTLE +", Vector2(-284.0, -142.0), _increase_throttle)
 	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
+
+func _build_joystick(parent: Control) -> void:
+	joystick_caption = _make_label("FLIGHT STICK", 15)
+	joystick_caption.anchor_top = 1.0
+	joystick_caption.anchor_bottom = 1.0
+	joystick_caption.offset_left = 28.0
+	joystick_caption.offset_right = 220.0
+	joystick_caption.offset_top = -276.0
+	joystick_caption.offset_bottom = -250.0
+	joystick_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(joystick_caption)
+
+	joystick_base = Panel.new()
+	joystick_base.name = "TouchFlightStick"
+	joystick_base.anchor_top = 1.0
+	joystick_base.anchor_bottom = 1.0
+	joystick_base.offset_left = 34.0
+	joystick_base.offset_right = 214.0
+	joystick_base.offset_top = -238.0
+	joystick_base.offset_bottom = -58.0
+	var base_style := StyleBoxFlat.new()
+	base_style.bg_color = Color(0.025, 0.09, 0.16, 0.48)
+	base_style.border_color = Color(0.25, 0.72, 0.92, 0.9)
+	base_style.set_border_width_all(3)
+	base_style.set_corner_radius_all(90)
+	joystick_base.add_theme_stylebox_override("panel", base_style)
+	parent.add_child(joystick_base)
+
+	var axis_hint := _make_label("PITCH", 11)
+	axis_hint.position = Vector2(62.0, 8.0)
+	axis_hint.size = Vector2(56.0, 18.0)
+	axis_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	joystick_base.add_child(axis_hint)
+	var turn_hint := _make_label("TURN", 11)
+	turn_hint.position = Vector2(67.0, 154.0)
+	turn_hint.size = Vector2(46.0, 18.0)
+	turn_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	joystick_base.add_child(turn_hint)
+
+	joystick_knob = Panel.new()
+	joystick_knob.name = "FlightStickKnob"
+	joystick_knob.position = Vector2(61.0, 61.0)
+	joystick_knob.size = Vector2(58.0, 58.0)
+	var knob_style := StyleBoxFlat.new()
+	knob_style.bg_color = Color(0.12, 0.58, 0.82, 0.95)
+	knob_style.border_color = Color(0.72, 0.94, 1.0, 1.0)
+	knob_style.set_border_width_all(2)
+	knob_style.set_corner_radius_all(29)
+	joystick_knob.add_theme_stylebox_override("panel", knob_style)
+	joystick_base.add_child(joystick_knob)
 
 func _make_label(text_value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -315,21 +369,28 @@ func _update_hud() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and steering_touch_index < 0 and touch.position.x < get_viewport().get_visible_rect().size.x * 0.52:
+		if touch.pressed and steering_touch_index < 0 and is_instance_valid(joystick_base) and joystick_base.get_global_rect().has_point(touch.position):
 			steering_touch_index = touch.index
-			steering_touch_origin = touch.position
+			steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
 			touch_steering = Vector2.ZERO
+			joystick_knob.position = Vector2(61.0, 61.0)
 			get_viewport().set_input_as_handled()
 		elif not touch.pressed and touch.index == steering_touch_index:
 			steering_touch_index = -1
 			touch_steering = Vector2.ZERO
+			joystick_knob.position = Vector2(61.0, 61.0)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == steering_touch_index:
 			var drag_delta := drag.position - steering_touch_origin
-			touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 105.0
-			touch_steering = touch_steering.limit_length()
+			var stick_offset := drag_delta.limit_length(62.0)
+			joystick_knob.position = Vector2(90.0, 90.0) + stick_offset - joystick_knob.size * 0.5
+			if drag_delta.length() < 9.0:
+				touch_steering = Vector2.ZERO
+			else:
+				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 62.0
+				touch_steering = touch_steering.limit_length()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var key := (event as InputEventKey).keycode
