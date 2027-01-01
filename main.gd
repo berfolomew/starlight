@@ -10,6 +10,7 @@ const SPEED_UP_STAGES: int = 5
 const MANEUVERING_SPEED_STAGES: int = 5
 const SPECIAL_SPEED_STAGES: int = 5
 const BOOST_SPEED_MULTIPLIER: float = 1.5
+const AREA_STRIKE_COOLDOWN: float = 6.0
 const ACCELERATION: float = 24.0
 const BRAKE_DECELERATION: float = 135.0
 const VELOCITY_ALIGNMENT: float = 1.65
@@ -45,6 +46,7 @@ var area_strike_button: Button
 var area_status_label: Label
 var area_gesture_overlay: Control
 var area_strike_armed: bool = false
+var area_strike_cooldown: float = 0.0
 var area_gesture_touch_index: int = -1
 var area_gesture_points: PackedVector2Array = PackedVector2Array()
 var camera_rig: Node3D
@@ -197,6 +199,7 @@ func _process(delta: float) -> void:
 		if launch_timer > 0.0:
 			_update_launch_animation(delta)
 		return
+	_update_area_strike_cooldown(delta)
 	_update_flight(delta)
 	if _check_meteor_collisions():
 		return
@@ -605,16 +608,16 @@ func _build_hud() -> void:
 	root.add_child(hint_label)
 
 	_build_joystick(root)
-	_add_hud_button_left(root, "−", Vector2(8.0, -92.0), _decrease_throttle)
-	_add_hud_button_left(root, "+", Vector2(255.0, -92.0), _increase_throttle)
-	_add_hud_button(root, "BOOST", Vector2(-284.0, -142.0), _activate_boost)
-	_add_hud_button(root, "BRAKE", Vector2(-142.0, -142.0), _activate_brake)
+	_add_hud_button_left(root, "−", Vector2(40.0, -320.0), _decrease_throttle)
+	_add_hud_button_left(root, "+", Vector2(145.0, -320.0), _increase_throttle)
+	_add_hud_button(root, "BOOST", Vector2(-380.0, -485.0), _activate_boost)
+	_add_hud_button(root, "BRAKE", Vector2(-380.0, -365.0), _activate_brake)
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
-	area_strike_button = _add_hud_button(root, "AREA STRIKE", Vector2(-332.0, -202.0), _toggle_area_strike_mode)
+	area_strike_button = _add_hud_button(root, "AREA STRIKE", Vector2(-380.0, -425.0), _toggle_area_strike_mode)
 	area_strike_button.custom_minimum_size = Vector2(170.0, 48.0)
-	area_strike_button.offset_right = -162.0
+	area_strike_button.offset_right = -210.0
 	_build_area_gesture_overlay(root)
 	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
@@ -783,18 +786,18 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	area_gesture_overlay.visible = false
 	parent.add_child(area_gesture_overlay)
 	area_status_label = _make_label("AREA STRIKE  ·  READY", 12)
-	area_status_label.position = Vector2(-284.0, -232.0)
+	area_status_label.position = Vector2(-380.0, -515.0)
 	area_status_label.anchor_left = 1.0
 	area_status_label.anchor_right = 1.0
 	area_status_label.anchor_top = 1.0
 	area_status_label.anchor_bottom = 1.0
-	area_status_label.size = Vector2(270.0, 24.0)
+	area_status_label.size = Vector2(170.0, 24.0)
 	area_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	area_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(area_status_label)
 
 func _toggle_area_strike_mode() -> void:
-	if not launched or crashed or finished:
+	if not launched or crashed or finished or area_strike_cooldown > 0.0:
 		return
 	area_strike_armed = not area_strike_armed
 	if is_instance_valid(area_strike_button):
@@ -835,6 +838,7 @@ func _complete_area_strike() -> void:
 			targets.append(meteor)
 	for meteor in targets:
 		_launch_area_missile(meteor)
+	area_strike_cooldown = AREA_STRIKE_COOLDOWN
 	if is_instance_valid(area_status_label):
 		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED" % targets.size()
 	area_strike_armed = false
@@ -1589,23 +1593,15 @@ func _update_named_maneuver(delta: float) -> void:
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 11)
-	joystick_caption.anchor_top = 1.0
-	joystick_caption.anchor_bottom = 1.0
-	joystick_caption.offset_left = 124.0
-	joystick_caption.offset_right = 235.0
-	joystick_caption.offset_top = -158.0
-	joystick_caption.offset_bottom = -138.0
+	joystick_caption.position = Vector2(52.0, 312.0)
+	joystick_caption.size = Vector2(111.0, 20.0)
 	joystick_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(joystick_caption)
 
 	joystick_base = Panel.new()
 	joystick_base.name = "TouchFlightStick"
-	joystick_base.anchor_top = 1.0
-	joystick_base.anchor_bottom = 1.0
-	joystick_base.offset_left = 112.0
-	joystick_base.offset_right = 247.0
-	joystick_base.offset_top = -135.0
-	joystick_base.offset_bottom = 0.0
+	joystick_base.position = Vector2(40.0, 333.0)
+	joystick_base.size = Vector2(135.0, 135.0)
 	var base_style := StyleBoxFlat.new()
 	base_style.bg_color = Color(0.025, 0.09, 0.16, 0.48)
 	base_style.border_color = Color(0.25, 0.72, 0.92, 0.9)
@@ -1690,13 +1686,21 @@ func _add_hud_button_left(parent: Control, text_value: String, bottom_left_offse
 	button.pressed.connect(callback)
 	button.anchor_left = 0.0
 	button.anchor_right = 0.0
-	button.anchor_top = 1.0
-	button.anchor_bottom = 1.0
-	button.offset_left = bottom_left_offset.x
-	button.offset_right = bottom_left_offset.x + 96.0
-	button.offset_top = bottom_left_offset.y
-	button.offset_bottom = bottom_left_offset.y + 44.0
+	button.anchor_top = 0.0
+	button.anchor_bottom = 0.0
+	button.position = Vector2(bottom_left_offset.x, 800.0 + bottom_left_offset.y)
+	button.size = Vector2(96.0, 44.0)
 	parent.add_child(button)
+
+func _update_area_strike_cooldown(delta: float) -> void:
+	if area_strike_cooldown <= 0.0:
+		return
+	area_strike_cooldown = maxf(0.0, area_strike_cooldown - delta)
+	if is_instance_valid(area_strike_button):
+		area_strike_button.disabled = area_strike_cooldown > 0.0
+		area_strike_button.text = "AREA STRIKE  %.1f" % area_strike_cooldown if area_strike_cooldown > 0.0 else "AREA STRIKE"
+	if area_strike_cooldown <= 0.0 and is_instance_valid(area_status_label):
+		area_status_label.text = "AREA STRIKE  ·  READY"
 
 func _update_hud() -> void:
 	if not is_instance_valid(speed_label):
@@ -1718,6 +1722,9 @@ func _update_hud() -> void:
 	if is_instance_valid(special_speed_button):
 		special_speed_button.text = "SPECIAL  %d/5" % special_speed_stage
 		special_speed_button.disabled = special_speed_stage >= SPECIAL_SPEED_STAGES
+	if is_instance_valid(area_strike_button) and area_strike_cooldown > 0.0:
+		area_strike_button.disabled = true
+		area_strike_button.text = "AREA STRIKE  %.1f" % area_strike_cooldown
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
