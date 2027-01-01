@@ -37,6 +37,12 @@ var camera: Camera3D
 var environment_objects: Array[Node3D] = []
 var crashed: bool = false
 var finished: bool = false
+var launched: bool = false
+var launch_timer: float = 0.0
+var launch_start_position: Vector3 = Vector3.ZERO
+var launch_overlay: Control
+var launch_selectors: Array[OptionButton] = []
+var carrier_deck: Node3D
 var crash_overlay: Control
 var win_overlay: Control
 var finish_gate: Node3D
@@ -145,10 +151,16 @@ func _ready() -> void:
 	_build_camera()
 	_build_hud()
 	_build_minimap()
+	_build_launch_overlay(get_node("FlightHUD").get_child(0) as Control)
+	_build_carrier_deck()
 	_update_hud()
 
 func _process(delta: float) -> void:
 	if crashed or finished:
+		return
+	if not launched:
+		if launch_timer > 0.0:
+			_update_launch_animation(delta)
 		return
 	_update_flight(delta)
 	if _check_meteor_collisions():
@@ -548,6 +560,121 @@ func _build_hud() -> void:
 	_build_crash_overlay(root)
 	_build_win_overlay(root)
 
+func _build_carrier_deck() -> void:
+	carrier_deck = Node3D.new()
+	carrier_deck.name = "CarrierLaunchDeck"
+	carrier_deck.position = Vector3(0.0, -4.0, 30.0)
+	add_child(carrier_deck)
+	var platform := _make_box(Vector3(0.0, -1.8, 0.0), Vector3(54.0, 3.6, 116.0), Color(0.12, 0.19, 0.27))
+	platform.name = "FlightDeck"
+	carrier_deck.add_child(platform)
+	var runway := _make_box(Vector3(0.0, 0.12, -1.0), Vector3(17.0, 0.18, 108.0), Color(0.22, 0.31, 0.39))
+	carrier_deck.add_child(runway)
+	for side in [-1.0, 1.0]:
+		var edge := _make_box(Vector3(side * 25.5, 0.35, 0.0), Vector3(1.0, 0.35, 112.0), Color(0.08, 0.72, 0.9))
+		var edge_material := edge.material_override as StandardMaterial3D
+		edge_material.emission_enabled = true
+		edge_material.emission = Color(0.02, 0.42, 0.72)
+		carrier_deck.add_child(edge)
+	for stripe_index in range(9):
+		var stripe := _make_box(Vector3(0.0, 0.24, 43.0 - float(stripe_index) * 11.0), Vector3(1.0, 0.08, 4.0), Color(0.82, 0.9, 0.96))
+		carrier_deck.add_child(stripe)
+	var launch_arrow := _make_box(Vector3(0.0, 0.25, -48.0), Vector3(4.0, 0.12, 8.0), Color(0.12, 0.85, 1.0))
+	carrier_deck.add_child(launch_arrow)
+
+func _build_launch_overlay(parent: Control) -> void:
+	launch_overlay = Control.new()
+	launch_overlay.name = "LaunchPreparation"
+	launch_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	launch_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(launch_overlay)
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.008, 0.025, 0.055, 0.78)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	launch_overlay.add_child(backdrop)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	launch_overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(560.0, 430.0)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.018, 0.065, 0.11, 0.97)
+	panel_style.border_color = Color(0.12, 0.72, 0.95, 1.0)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(14)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	content.add_theme_constant_override("margin_left", 22)
+	content.add_theme_constant_override("margin_right", 22)
+	content.add_theme_constant_override("margin_top", 18)
+	content.add_theme_constant_override("margin_bottom", 18)
+	panel.add_child(content)
+	var title := _make_label("CARRIER FLIGHT DECK", 27)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(title)
+	var subtitle := _make_label("CONFIGURE THREE HOT BUTTONS BEFORE LAUNCH", 14)
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(subtitle)
+	var choices := ["BARREL ROLL", "AILERON ROLL", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "PUGACHEV'S COBRA", "SNAP ROLL"]
+	var defaults := ["BARREL ROLL", "HIGH YO-YO", "PUGACHEV'S COBRA"]
+	for slot_index in range(3):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		content.add_child(row)
+		var label := _make_label("HOT BUTTON  " + str(slot_index + 1), 15)
+		label.custom_minimum_size = Vector2(145.0, 44.0)
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(label)
+		var selector := OptionButton.new()
+		selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.custom_minimum_size = Vector2(300.0, 44.0)
+		for maneuver_name in choices:
+			selector.add_item(maneuver_name)
+		selector.select(choices.find(defaults[slot_index]))
+		selector.item_selected.connect(_on_launch_selection_changed)
+		row.add_child(selector)
+		launch_selectors.append(selector)
+	var launch_button := Button.new()
+	launch_button.text = "LAUNCH"
+	launch_button.custom_minimum_size = Vector2(240.0, 62.0)
+	launch_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	launch_button.add_theme_font_size_override("font_size", 25)
+	launch_button.pressed.connect(_begin_launch)
+	content.add_child(launch_button)
+	var note := _make_label("Your three selections become the on-screen quick controls.", 12)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(note)
+	_on_launch_selection_changed(0)
+
+func _on_launch_selection_changed(_index: int) -> void:
+	for i in range(launch_selectors.size()):
+		var selected := launch_selectors[i].get_item_text(launch_selectors[i].selected)
+		maneuver_slot_values[i] = selected
+	_refresh_maneuver_slots()
+
+func _begin_launch() -> void:
+	if launched or launch_timer > 0.0:
+		return
+	_on_launch_selection_changed(0)
+	launch_overlay.visible = false
+	launch_start_position = ship.global_position
+	launch_timer = 2.4
+
+func _update_launch_animation(delta: float) -> void:
+	launch_timer = maxf(0.0, launch_timer - delta)
+	var progress := 1.0 - launch_timer / 2.4
+	var eased := progress * progress * (3.0 - 2.0 * progress)
+	ship.global_position = launch_start_position + Vector3(0.0, 1.8 * sin(progress * PI), -82.0 * eased)
+	ship.rotation.z = sin(progress * PI * 2.0) * 0.035
+	if launch_timer <= 0.0:
+		ship.rotation = Vector3.ZERO
+		launched = true
+		if is_instance_valid(carrier_deck):
+			carrier_deck.queue_free()
+
 func _build_win_overlay(parent: Control) -> void:
 	win_overlay = Control.new()
 	win_overlay.name = "WinOverlay"
@@ -774,7 +901,7 @@ func _style_maneuver_button(button: Button) -> void:
 	button.add_theme_stylebox_override("pressed", style)
 
 func _add_maneuver_slots(parent: Control) -> void:
-	var caption := _make_label("QUICK MANEUVERS  ·  DRAG FROM AEROBATICS", 12)
+	var caption := _make_label("HOT BUTTONS  ·  YOUR THREE SELECTED MANEUVERS", 12)
 	caption.anchor_left = 0.5
 	caption.anchor_right = 0.5
 	caption.anchor_top = 1.0
