@@ -309,7 +309,7 @@ func _update_hud() -> void:
 		fuel_state += "  ·  ENGINE OUT / GLIDING"
 	elif fuel < 20.0:
 		fuel_state += "  ·  LOW"
-	flight_label.text = fuel_state + "\nVELOCITY  X %+.1f   Y %+.1f   Z %+.1f" % [velocity.x, velocity.y, velocity.z]
+	flight_label.text = fuel_state + "\n" + ("VELOCITY  X %+.1f   Y %+.1f   Z %+.1f" % [velocity.x, velocity.y, velocity.z])
 	throttle_label.text = "THROTTLE  %d%%" % int(throttle * 100.0)
 
 func _input(event: InputEvent) -> void:
@@ -327,13 +327,15 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == steering_touch_index:
-			touch_steering = Vector2(drag.position.x - steering_touch_origin.x, steering_touch_origin.y - drag.position.y) / 105.0\n\t\t\ttouch_steering = touch_steering.limit_length()
+			var drag_delta := drag.position - steering_touch_origin
+			touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 105.0
+			touch_steering = touch_steering.limit_length()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
 		var key := (event as InputEventKey).keycode
 		if key == KEY_SHIFT:
 			_activate_boost()
-		elif key == KEY_E and barrel_roll_timer <= 0.0:
+		elif key == KEY_B and barrel_roll_timer <= 0.0:
 			_start_barrel_roll()
 
 func _increase_throttle() -> void:
