@@ -89,12 +89,13 @@ class ManeuverDragButton extends Button:
 
 class ManeuverSlotButton extends Button:
 	var slot_index: int = -1
+	var maneuver_id: String = ""
 	var drop_handler: Callable
 
 	func _get_drag_data(_at_position: Vector2) -> Variant:
-		if text == "＋ EMPTY SLOT":
+		if maneuver_id == "":
 			return null
-		var payload := {"maneuver": text.substr(2), "source_slot": slot_index}
+		var payload := {"maneuver": maneuver_id, "source_slot": slot_index}
 		var preview := Label.new()
 		preview.text = text
 		preview.add_theme_font_size_override("font_size", 14)
@@ -502,10 +503,12 @@ func _add_maneuver_slots(parent: Control) -> void:
 func _refresh_maneuver_slots() -> void:
 	for i in range(maneuver_slots.size()):
 		var maneuver_name: String = maneuver_slot_values[i]
+		var slot := maneuver_slots[i] as ManeuverSlotButton
+		slot.maneuver_id = maneuver_name
 		if maneuver_name == "":
-			maneuver_slots[i].text = "＋ EMPTY SLOT"
+			slot.text = "＋ EMPTY SLOT"
 		else:
-			maneuver_slots[i].text = _get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name
+			slot.text = _get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name
 
 func _press_maneuver_slot(slot_index: int) -> void:
 	if slot_index >= 0 and slot_index < maneuver_slot_values.size() and maneuver_slot_values[slot_index] != "":
@@ -517,11 +520,8 @@ func _handle_maneuver_drop(data: Dictionary, target_slot: int) -> void:
 	if maneuver_name == "" or target_slot < 0 or target_slot >= maneuver_slot_values.size():
 		return
 	if source_slot >= 0 and source_slot < maneuver_slot_values.size() and source_slot != target_slot:
-		var displaced: String = maneuver_slot_values[target_slot]
-		maneuver_slot_values[target_slot] = maneuver_name
-		maneuver_slot_values[source_slot] = displaced
-	else:
-		maneuver_slot_values[target_slot] = maneuver_name
+		maneuver_slot_values[source_slot] = ""
+	maneuver_slot_values[target_slot] = maneuver_name
 	_refresh_maneuver_slots()
 
 func _build_minimap() -> void:
@@ -596,12 +596,12 @@ func _update_minimap() -> void:
 	if minimap_markers.is_empty() or not is_instance_valid(ship):
 		return
 	var meteor_index := 0
-	for object in environment_objects:
+	for object_index in range(300, environment_objects.size()):
 		if meteor_index >= minimap_markers.size():
 			break
-		if object.get_index() < 300:
-			continue
+		var object := environment_objects[object_index]
 		var local_offset := ship.global_basis.inverse() * (object.global_position - ship.global_position)
+		minimap_markers[meteor_index].visible = true
 		minimap_markers[meteor_index].position = Vector3(local_offset.x * 0.34, local_offset.y * 0.34, -local_offset.z * 0.20)
 		meteor_index += 1
 	while meteor_index < minimap_markers.size():
@@ -913,59 +913,36 @@ func _update_hud() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var map_touch := event as InputEventScreenTouch
-		if map_touch.pressed and minimap_touch_index < 0 and is_instance_valid(minimap_container) and minimap_container.get_global_rect().has_point(map_touch.position):
-			minimap_touch_index = map_touch.index
-			minimap_last_touch = map_touch.position
-			get_viewport().set_input_as_handled()
-		elif not map_touch.pressed and map_touch.index == minimap_touch_index:
-			minimap_touch_index = -1
-			get_viewport().set_input_as_handled()
-		elif not map_touch.pressed and map_touch.index == steering_touch_index:
-			steering_touch_index = -1
-			touch_steering = Vector2.ZERO
-			joystick_knob.position = Vector2(61.0, 61.0)
-			get_viewport().set_input_as_handled()
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			if minimap_touch_index < 0 and is_instance_valid(minimap_container) and minimap_container.get_global_rect().has_point(touch.position):
+				minimap_touch_index = touch.index
+				minimap_last_touch = touch.position
+				get_viewport().set_input_as_handled()
+			elif steering_touch_index < 0 and is_instance_valid(joystick_base) and joystick_base.get_global_rect().has_point(touch.position):
+				steering_touch_index = touch.index
+				steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
+				touch_steering = Vector2.ZERO
+				joystick_knob.position = Vector2(61.0, 61.0)
+				get_viewport().set_input_as_handled()
+		else:
+			if touch.index == minimap_touch_index:
+				minimap_touch_index = -1
+				get_viewport().set_input_as_handled()
+			elif touch.index == steering_touch_index:
+				steering_touch_index = -1
+				touch_steering = Vector2.ZERO
+				joystick_knob.position = Vector2(61.0, 61.0)
+				get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
-		var map_drag := event as InputEventScreenDrag
-		if map_drag.index == minimap_touch_index:
-			var map_delta := map_drag.position - minimap_last_touch
-			minimap_last_touch = map_drag.position
+		var drag := event as InputEventScreenDrag
+		if drag.index == minimap_touch_index:
+			var map_delta := drag.position - minimap_last_touch
+			minimap_last_touch = drag.position
 			minimap_camera_rig.rotate_y(-map_delta.x * 0.008)
 			minimap_camera_rig.rotate_object_local(Vector3.RIGHT, -map_delta.y * 0.008)
 			get_viewport().set_input_as_handled()
-		elif map_drag.index == steering_touch_index:
-			var drag_delta := map_drag.position - steering_touch_origin
-			var stick_offset := drag_delta.limit_length(62.0)
-			joystick_knob.position = Vector2(90.0, 90.0) + stick_offset - joystick_knob.size * 0.5
-			if drag_delta.length() < 9.0:
-				touch_steering = Vector2.ZERO
-			else:
-				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 62.0
-				touch_steering = touch_steering.limit_length()
-			get_viewport().set_input_as_handled()
-	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
-		var key := (event as InputEventKey).keycode
-		if key == KEY_SHIFT:
-			_activate_boost()
-		elif key == KEY_B:
-			_start_barrel_roll()
-
-		var touch := event as InputEventScreenTouch
-		if touch.pressed and steering_touch_index < 0 and is_instance_valid(joystick_base) and joystick_base.get_global_rect().has_point(touch.position):
-			steering_touch_index = touch.index
-			steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
-			touch_steering = Vector2.ZERO
-			joystick_knob.position = Vector2(61.0, 61.0)
-			get_viewport().set_input_as_handled()
-		elif not touch.pressed and touch.index == steering_touch_index:
-			steering_touch_index = -1
-			touch_steering = Vector2.ZERO
-			joystick_knob.position = Vector2(61.0, 61.0)
-			get_viewport().set_input_as_handled()
-	elif event is InputEventScreenDrag:
-		var drag := event as InputEventScreenDrag
-		if drag.index == steering_touch_index:
+		elif drag.index == steering_touch_index:
 			var drag_delta := drag.position - steering_touch_origin
 			var stick_offset := drag_delta.limit_length(62.0)
 			joystick_knob.position = Vector2(90.0, 90.0) + stick_offset - joystick_knob.size * 0.5
