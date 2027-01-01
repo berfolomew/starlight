@@ -32,6 +32,14 @@ const MAX_VISUAL_BANK: float = 0.62
 const MAX_VISUAL_PITCH: float = 0.16
 
 var ship: Node3D
+var gun_pivot: Node3D
+var gun_barrel: MeshInstance3D
+var weapon_beam: MeshInstance3D
+var active_target: Node3D
+var weapon_fire_timer: float = 0.0
+var weapon_beam_timer: float = 0.0
+var meteor_health: Dictionary = {}
+var target_reticle: Control
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
@@ -111,6 +119,16 @@ var joystick_base: Panel
 var joystick_knob: Panel
 var joystick_caption: Label
 
+class TargetingReticle extends Control:
+	var reticle_radius: float = 158.0
+	var is_locked: bool = false
+	func _draw() -> void:
+		var tint := Color(0.18, 0.92, 1.0, 0.88) if not is_locked else Color(1.0, 0.62, 0.18, 0.98)
+		for quadrant in range(4):
+			var start_angle := float(quadrant) * PI * 0.5 + 0.22
+			var end_angle := float(quadrant) * PI * 0.5 + 1.35
+			draw_arc(size * 0.5, reticle_radius, start_angle, end_angle, 18, tint, 3.0, true)
+
 class ManeuverDragButton extends Button:
 	var maneuver_id: String = ""
 	var source_slot: int = -1
@@ -149,6 +167,7 @@ func _ready() -> void:
 	_setup_environment()
 	_build_ship()
 	_build_camera()
+	_build_weapon_display()
 	_build_hud()
 	_build_minimap()
 	_build_launch_overlay(get_node("FlightHUD").get_child(0) as Control)
@@ -168,6 +187,7 @@ func _process(delta: float) -> void:
 	if _check_finish_line():
 		return
 	_update_environment()
+	_update_weapon(delta)
 	_update_minimap()
 	_update_camera(delta)
 	_update_hud()
@@ -280,7 +300,20 @@ func _build_ship() -> void:
 		engine_material.emission = Color(0.02, 0.45, 0.9)
 		ship.add_child(engine)
 
-		# Downward-facing retro-thruster plume, shown only while braking.
+	# Pivoting nose gun; its barrel points along local -Z.
+	gun_pivot = Node3D.new()
+	gun_pivot.name = "NoseGunPivot"
+	gun_pivot.position = Vector3(0.0, 0.16, -2.25)
+	ship.add_child(gun_pivot)
+	var gun_mount := _make_box(Vector3.ZERO, Vector3(0.42, 0.28, 0.48), Color(0.12, 0.2, 0.3))
+	gun_pivot.add_child(gun_mount)
+	gun_barrel = _make_box(Vector3(0.0, 0.0, -0.48), Vector3(0.16, 0.16, 0.9), Color(0.22, 0.82, 1.0))
+	var barrel_material := gun_barrel.material_override as StandardMaterial3D
+	barrel_material.emission_enabled = true
+	barrel_material.emission = Color(0.04, 0.62, 1.0)
+	gun_pivot.add_child(gun_barrel)
+
+	# Downward-facing retro-thruster plume, shown only while braking.
 		var flame := MeshInstance3D.new()
 		var flame_mesh := CylinderMesh.new()
 		flame_mesh.top_radius = 0.09
@@ -557,6 +590,7 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
+	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
 	_build_win_overlay(root)
 
@@ -700,6 +734,45 @@ func _build_win_overlay(parent: Control) -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
 	center.add_child(title)
 
+func _build_weapon_display() -> void:
+	weapon_beam = MeshInstance3D.new()
+	weapon_beam.name = "NoseGunTracer"
+	var beam_mesh := BoxMesh.new()
+	beam_mesh.size = Vector3(0.075, 0.075, 1.0)
+	weapon_beam.mesh = beam_mesh
+	var beam_material := StandardMaterial3D.new()
+	beam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_material.albedo_color = Color(0.25, 0.92, 1.0)
+	beam_material.emission_enabled = true
+	beam_material.emission = Color(0.12, 0.8, 1.0) * 3.0
+	weapon_beam.material_override = beam_material
+	weapon_beam.visible = false
+	add_child(weapon_beam)
+
+func _build_targeting_reticle(parent: Control) -> void:
+	target_reticle = TargetingReticle.new()
+	target_reticle.name = "NoseGunTargetingEnvelope"
+	target_reticle.size = Vector2(340.0, 340.0)
+	target_reticle.position = Vector2(-170.0, -170.0)
+	target_reticle.anchor_left = 0.5
+	target_reticle.anchor_right = 0.5
+	target_reticle.anchor_top = 0.5
+	target_reticle.anchor_bottom = 0.5
+	target_reticle.visible = false
+	target_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(target_reticle)
+	var label := _make_label("NOSE GUN  ·  TAP A METEOR TO LOCK", 12)
+	label.anchor_left = 0.5
+	label.anchor_right = 0.5
+	label.anchor_top = 0.5
+	label.anchor_bottom = 0.5
+	label.offset_left = -190.0
+	label.offset_right = 190.0
+	label.offset_top = 178.0
+	label.offset_bottom = 202.0
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(label)
+
 func _build_crash_overlay(parent: Control) -> void:
 	crash_overlay = Control.new()
 	crash_overlay.name = "CrashOverlay"
@@ -738,6 +811,82 @@ func _build_crash_overlay(parent: Control) -> void:
 	retry.add_theme_font_size_override("font_size", 24)
 	retry.pressed.connect(_restart_run)
 	content.add_child(retry)
+
+func _select_target_at_screen_position(screen_position: Vector2) -> void:
+	if not is_instance_valid(camera) or not is_instance_valid(target_reticle):
+		return
+	var viewport_center := get_viewport().get_visible_rect().size * 0.5
+	var best_target: Node3D = null
+	var best_distance := INF
+	var forward := -ship.global_basis.z.normalized()
+	for object_index in range(300, environment_objects.size()):
+		var meteor := environment_objects[object_index]
+		if not is_instance_valid(meteor) or not meteor.visible:
+			continue
+		var to_meteor := meteor.global_position - ship.global_position
+		var distance := to_meteor.length()
+		if distance <= 0.1 or forward.dot(to_meteor / distance) < cos(deg_to_rad(18.0)):
+			continue
+		var projected := camera.unproject_position(meteor.global_position)
+		if not camera.is_position_behind(meteor.global_position) and projected.distance_to(viewport_center) <= 158.0:
+			var meteor_mesh := meteor.mesh as SphereMesh
+			var hit_radius := clampf((meteor_mesh.radius if meteor_mesh != null else 3.0) * 7.0, 20.0, 42.0)
+			var tap_distance := projected.distance_to(screen_position)
+			if tap_distance <= hit_radius and tap_distance < best_distance:
+				best_distance = tap_distance
+				best_target = meteor
+	active_target = best_target
+	if is_instance_valid(target_reticle):
+		target_reticle.is_locked = is_instance_valid(active_target)
+		target_reticle.queue_redraw()
+
+func _update_weapon(delta: float) -> void:
+	if is_instance_valid(target_reticle):
+		target_reticle.visible = true
+	if weapon_beam_timer > 0.0:
+		weapon_beam_timer = maxf(0.0, weapon_beam_timer - delta)
+		if weapon_beam_timer <= 0.0 and is_instance_valid(weapon_beam):
+			weapon_beam.visible = false
+	if not is_instance_valid(active_target) or not active_target.visible:
+		active_target = null
+		weapon_fire_timer = 0.0
+		if is_instance_valid(target_reticle):
+			target_reticle.is_locked = false
+			target_reticle.queue_redraw()
+		return
+	var to_target := active_target.global_position - gun_pivot.global_position
+	var distance := to_target.length()
+	var forward := -ship.global_basis.z.normalized()
+	if distance <= 0.1 or forward.dot(to_target.normalized()) < cos(deg_to_rad(18.0)):
+		active_target = null
+		weapon_fire_timer = 0.0
+		return
+	var projected := camera.unproject_position(active_target.global_position)
+	if camera.is_position_behind(active_target.global_position) or projected.distance_to(get_viewport().get_visible_rect().size * 0.5) > 158.0:
+		active_target = null
+		weapon_fire_timer = 0.0
+		return
+	gun_pivot.look_at(active_target.global_position, ship.global_basis.y)
+	weapon_fire_timer -= delta
+	if weapon_fire_timer <= 0.0:
+		weapon_fire_timer = 0.12
+		var target_id := active_target.get_instance_id()
+		var health := float(meteor_health.get(target_id, 100.0)) - 34.0
+		meteor_health[target_id] = health
+		var muzzle := gun_barrel.to_global(Vector3(0.0, 0.0, -0.52))
+		weapon_beam.global_position = (muzzle + active_target.global_position) * 0.5
+		weapon_beam.look_at(active_target.global_position, Vector3.UP)
+		weapon_beam.scale.z = distance
+		weapon_beam.visible = true
+		weapon_beam_timer = 0.045
+		if health <= 0.0:
+			meteor_health.erase(target_id)
+			active_target.global_position = ship.global_position + Vector3(0.0, 0.0, 120.0)
+			active_target = null
+			weapon_fire_timer = 0.0
+			if is_instance_valid(target_reticle):
+				target_reticle.is_locked = false
+				target_reticle.queue_redraw()
 
 func _check_meteor_collisions() -> bool:
 	if crashed or finished or not is_instance_valid(ship):
@@ -1402,6 +1551,9 @@ func _input(event: InputEvent) -> void:
 				steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
 				touch_steering = Vector2.ZERO
 				joystick_knob.position = Vector2(45.75, 45.75)
+				get_viewport().set_input_as_handled()
+			elif launched and not crashed and not finished:
+				_select_target_at_screen_position(touch.position)
 				get_viewport().set_input_as_handled()
 		else:
 			if touch.index == minimap_touch_index:
