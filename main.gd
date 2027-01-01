@@ -59,6 +59,9 @@ var mega_laser_countdown: float = 0.0
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
+var enemy_ships: Array[Dictionary] = []
+var enemy_projectiles: Array[Dictionary] = []
+var enemy_rng := RandomNumberGenerator.new()
 var crashed: bool = false
 var finished: bool = false
 var launched: bool = false
@@ -235,6 +238,8 @@ func _process(delta: float) -> void:
 	if _check_finish_line():
 		return
 	_update_environment()
+	_update_enemy_fleet(delta)
+	_update_enemy_projectiles(delta)
 	_update_weapon(delta)
 	_update_minimap()
 	_update_camera(delta)
@@ -301,6 +306,96 @@ func _setup_environment() -> void:
 		object.rotation = Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
 		add_child(object)
 		environment_objects.append(object)
+	_spawn_enemy_fleet()
+
+func _spawn_enemy_fleet() -> void:
+	enemy_rng.randomize()
+	for enemy_index in range(24):
+		var enemy_type := enemy_index % 3
+		var enemy := Node3D.new()
+		enemy.name = "EnemyScout" if enemy_type == 0 else ("EnemyStriker" if enemy_type == 1 else "EnemyHeavy")
+		var body_color := Color(0.95, 0.28, 0.18) if enemy_type == 0 else (Color(1.0, 0.62, 0.12) if enemy_type == 1 else Color(0.72, 0.25, 1.0))
+		var body_size := Vector3(2.2, 0.65, 3.2) if enemy_type == 0 else (Vector3(3.4, 1.0, 4.2) if enemy_type == 1 else Vector3(4.8, 1.5, 5.5))
+		var body := _make_box(Vector3.ZERO, body_size, body_color)
+		enemy.add_child(body)
+		var nose := _make_box(Vector3(0.0, 0.0, -body_size.z * 0.55), Vector3(body_size.x * 0.42, body_size.y * 0.65, 1.0), body_color.lightened(0.25))
+		enemy.add_child(nose)
+		for side in [-1.0, 1.0]:
+			var wing := _make_box(Vector3(side * body_size.x * 0.75, 0.0, 0.35), Vector3(body_size.x * 0.85, 0.16, 1.3), body_color.darkened(0.25))
+			enemy.add_child(wing)
+		var glow := MeshInstance3D.new()
+		var glow_mesh := SphereMesh.new()
+		glow_mesh.radius = 0.42 if enemy_type == 0 else (0.65 if enemy_type == 1 else 0.9)
+		glow_mesh.height = glow_mesh.radius * 2.0
+		glow.mesh = glow_mesh
+		glow.position = Vector3(0.0, 0.0, body_size.z * 0.55)
+		var glow_material := StandardMaterial3D.new()
+		glow_material.albedo_color = Color(0.2, 0.85, 1.0)
+		glow_material.emission_enabled = true
+		glow_material.emission = Color(0.1, 0.65, 1.0) * 2.8
+		glow.material_override = glow_material
+		enemy.add_child(glow)
+		add_child(enemy)
+		var band := enemy_index / 3
+		var offset := Vector3(enemy_rng.randf_range(-82.0, 82.0), enemy_rng.randf_range(-48.0, 48.0), 0.0)
+		enemy.global_position = Vector3(offset.x, offset.y, -220.0 - float(band) * 390.0 - enemy_rng.randf_range(0.0, 110.0))
+		enemy.look_at(ship.global_position if is_instance_valid(ship) else Vector3.ZERO, Vector3.UP)
+		var fire_interval := 3.2 if enemy_type == 0 else (4.4 if enemy_type == 1 else 5.8)
+		enemy_ships.append({"node": enemy, "type": enemy_type, "offset": offset, "fire_timer": enemy_rng.randf_range(0.8, fire_interval), "interval": fire_interval, "standoff": enemy_rng.randf_range(88.0, 118.0), "health": 100.0})
+
+func _update_enemy_fleet(delta: float) -> void:
+	for enemy_data in enemy_ships:
+		var enemy: Node3D = enemy_data["node"]
+		if not is_instance_valid(enemy) or not enemy.visible:
+			continue
+		var offset: Vector3 = enemy_data["offset"]
+		var desired_position := ship.global_position + Vector3(offset.x, offset.y, -float(enemy_data["standoff"]))
+		desired_position.x = clampf(desired_position.x, -TUNNEL_HALF_WIDTH + 12.0, TUNNEL_HALF_WIDTH - 12.0)
+		desired_position.y = clampf(desired_position.y, -TUNNEL_HALF_HEIGHT + 10.0, TUNNEL_HALF_HEIGHT - 10.0)
+		# Fast approach, then smooth station-keeping at a fixed distance ahead.
+		enemy.global_position = enemy.global_position.move_toward(desired_position, 72.0 * delta)
+		enemy.look_at(ship.global_position, Vector3.UP)
+		enemy_data["fire_timer"] = float(enemy_data["fire_timer"]) - delta
+		if float(enemy_data["fire_timer"]) <= 0.0:
+			_launch_enemy_projectile(enemy, int(enemy_data["type"]))
+			enemy_data["fire_timer"] = float(enemy_data["interval"]) * enemy_rng.randf_range(0.85, 1.15)
+
+func _launch_enemy_projectile(enemy: Node3D, enemy_type: int) -> void:
+	if not is_instance_valid(enemy) or not is_instance_valid(ship):
+		return
+	var bolt := MeshInstance3D.new()
+	bolt.name = "EnemyEnergyBolt"
+	var bolt_mesh := SphereMesh.new()
+	bolt_mesh.radius = 0.85 if enemy_type == 0 else (1.15 if enemy_type == 1 else 1.55)
+	bolt_mesh.height = bolt_mesh.radius * 2.0
+	bolt.mesh = bolt_mesh
+	var bolt_material := StandardMaterial3D.new()
+	bolt_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bolt_material.albedo_color = Color(1.0, 0.28, 0.2) if enemy_type == 0 else (Color(1.0, 0.65, 0.12) if enemy_type == 1 else Color(0.85, 0.3, 1.0))
+	bolt_material.emission_enabled = true
+	bolt_material.emission = bolt_material.albedo_color * 3.0
+	bolt.material_override = bolt_material
+	add_child(bolt)
+	bolt.global_position = enemy.global_position + (-enemy.global_basis.z * 4.0)
+	var aim_point := ship.global_position + Vector3(randf_range(-8.0, 8.0), randf_range(-5.0, 5.0), 0.0)
+	var projectile_speed := 15.0 if enemy_type == 0 else (12.0 if enemy_type == 1 else 9.0)
+	var direction := (aim_point - bolt.global_position).normalized()
+	enemy_projectiles.append({"node": bolt, "velocity": direction * projectile_speed, "lifetime": 16.0})
+
+func _update_enemy_projectiles(delta: float) -> void:
+	for projectile_data in enemy_projectiles:
+		var bolt: Node3D = projectile_data["node"]
+		if not is_instance_valid(bolt):
+			continue
+		bolt.global_position += (projectile_data["velocity"] as Vector3) * delta
+		projectile_data["lifetime"] = float(projectile_data["lifetime"]) - delta
+		if bolt.global_position.distance_to(ship.global_position) <= 5.2:
+			_trigger_crash()
+			return
+		if float(projectile_data["lifetime"]) <= 0.0 or bolt.global_position.distance_to(ship.global_position) > 420.0:
+			bolt.queue_free()
+			projectile_data["node"] = null
+	enemy_projectiles = enemy_projectiles.filter(func(item: Dictionary) -> bool: return is_instance_valid(item["node"]))
 
 func _build_finish_gate() -> void:
 	finish_gate = Node3D.new()
@@ -1239,6 +1334,10 @@ func _trigger_crash() -> void:
 		flame.visible = false
 	if is_instance_valid(crash_overlay):
 		crash_overlay.visible = true
+	for projectile_data in enemy_projectiles:
+		var bolt: Node3D = projectile_data["node"]
+		if is_instance_valid(bolt):
+			bolt.visible = false
 
 func _restart_run() -> void:
 	get_tree().reload_current_scene()
