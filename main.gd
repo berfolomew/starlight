@@ -404,15 +404,21 @@ func _update_camera(delta: float) -> void:
 	# Chase the ship's position and heading, but derive camera-up from world-up.
 	# A barrel roll can rotate the ship without rolling the player's viewpoint.
 	var forward := -ship.global_basis.z.normalized()
-	var camera_up := Vector3.UP - forward * Vector3.UP.dot(forward)
+	# Braking pitches the ship for visual feedback, but the chase camera ignores
+	# that temporary nose movement so the horizon and viewing angle stay steady.
+	var camera_forward := forward
+	if named_maneuver_timer <= 0.0 and brake_pitch > 0.001:
+		var ship_right := ship.global_basis.x.normalized()
+		camera_forward = (Quaternion(ship_right, -brake_pitch) * forward).normalized()
+	var camera_up := Vector3.UP - camera_forward * Vector3.UP.dot(camera_forward)
 	if camera_up.length_squared() < 0.0001:
-		camera_up = Vector3.FORWARD - forward * Vector3.FORWARD.dot(forward)
+		camera_up = Vector3.FORWARD - camera_forward * Vector3.FORWARD.dot(camera_forward)
 	camera_up = camera_up.normalized()
-	var desired_basis := Basis.looking_at(forward, camera_up)
+	var desired_basis := Basis.looking_at(camera_forward, camera_up)
 	var follow_weight := 1.0 - exp(-8.0 * delta)
 	camera_rig.global_position = camera_rig.global_position.lerp(ship.global_position, follow_weight)
 	camera_rig.global_basis = camera_rig.global_basis.slerp(desired_basis, follow_weight)
-	camera.look_at(ship.global_position + forward * 18.0, camera_up)
+	camera.look_at(ship.global_position + camera_forward * 18.0, camera_up)
 	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() + BOOST_SPEED_BONUS), 0.0, 1.0))
 
 func _build_hud() -> void:
@@ -446,8 +452,8 @@ func _build_hud() -> void:
 	root.add_child(hint_label)
 
 	_build_joystick(root)
-	_add_hud_button_left(root, "−", Vector2(28.0, -248.0), _decrease_throttle)
-	_add_hud_button_left(root, "+", Vector2(132.0, -248.0), _increase_throttle)
+	_add_hud_button_left(root, "−", Vector2(8.0, -92.0), _decrease_throttle)
+	_add_hud_button_left(root, "+", Vector2(255.0, -92.0), _increase_throttle)
 	_add_hud_button(root, "BOOST", Vector2(-284.0, -142.0), _activate_boost)
 	_add_hud_button(root, "BRAKE", Vector2(-142.0, -142.0), _activate_brake)
 	_add_speed_upgrade_button(root)
@@ -898,10 +904,10 @@ func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 11)
 	joystick_caption.anchor_top = 1.0
 	joystick_caption.anchor_bottom = 1.0
-	joystick_caption.offset_left = 24.0
-	joystick_caption.offset_right = 134.0
-	joystick_caption.offset_top = -390.0
-	joystick_caption.offset_bottom = -370.0
+	joystick_caption.offset_left = 124.0
+	joystick_caption.offset_right = 235.0
+	joystick_caption.offset_top = -158.0
+	joystick_caption.offset_bottom = -138.0
 	joystick_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(joystick_caption)
 
@@ -909,38 +915,38 @@ func _build_joystick(parent: Control) -> void:
 	joystick_base.name = "TouchFlightStick"
 	joystick_base.anchor_top = 1.0
 	joystick_base.anchor_bottom = 1.0
-	joystick_base.offset_left = 34.0
-	joystick_base.offset_right = 124.0
-	joystick_base.offset_top = -368.0
-	joystick_base.offset_bottom = -278.0
+	joystick_base.offset_left = 112.0
+	joystick_base.offset_right = 247.0
+	joystick_base.offset_top = -135.0
+	joystick_base.offset_bottom = 0.0
 	var base_style := StyleBoxFlat.new()
 	base_style.bg_color = Color(0.025, 0.09, 0.16, 0.48)
 	base_style.border_color = Color(0.25, 0.72, 0.92, 0.9)
 	base_style.set_border_width_all(3)
-	base_style.set_corner_radius_all(45)
+	base_style.set_corner_radius_all(68)
 	joystick_base.add_theme_stylebox_override("panel", base_style)
 	parent.add_child(joystick_base)
 
 	var axis_hint := _make_label("PITCH", 11)
-	axis_hint.position = Vector2(20.0, 2.0)
+	axis_hint.position = Vector2(42.0, 5.0)
 	axis_hint.size = Vector2(50.0, 14.0)
 	axis_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	joystick_base.add_child(axis_hint)
 	var turn_hint := _make_label("TURN", 11)
-	turn_hint.position = Vector2(22.0, 72.0)
+	turn_hint.position = Vector2(44.0, 116.0)
 	turn_hint.size = Vector2(46.0, 14.0)
 	turn_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	joystick_base.add_child(turn_hint)
 
 	joystick_knob = Panel.new()
 	joystick_knob.name = "FlightStickKnob"
-	joystick_knob.position = Vector2(30.5, 30.5)
-	joystick_knob.size = Vector2(29.0, 29.0)
+	joystick_knob.position = Vector2(45.75, 45.75)
+	joystick_knob.size = Vector2(43.5, 43.5)
 	var knob_style := StyleBoxFlat.new()
 	knob_style.bg_color = Color(0.12, 0.58, 0.82, 0.95)
 	knob_style.border_color = Color(0.72, 0.94, 1.0, 1.0)
 	knob_style.set_border_width_all(2)
-	knob_style.set_corner_radius_all(15)
+	knob_style.set_corner_radius_all(22)
 	joystick_knob.add_theme_stylebox_override("panel", knob_style)
 	joystick_base.add_child(joystick_knob)
 
@@ -1031,7 +1037,7 @@ func _input(event: InputEvent) -> void:
 				steering_touch_index = touch.index
 				steering_touch_origin = joystick_base.global_position + joystick_base.size * 0.5
 				touch_steering = Vector2.ZERO
-				joystick_knob.position = Vector2(30.5, 30.5)
+				joystick_knob.position = Vector2(45.75, 45.75)
 				get_viewport().set_input_as_handled()
 		else:
 			if touch.index == minimap_touch_index:
@@ -1052,12 +1058,12 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif drag.index == steering_touch_index:
 			var drag_delta := drag.position - steering_touch_origin
-			var stick_offset := drag_delta.limit_length(31.0)
-			joystick_knob.position = Vector2(45.0, 45.0) + stick_offset - joystick_knob.size * 0.5
-			if drag_delta.length() < 5.0:
+			var stick_offset := drag_delta.limit_length(46.5)
+			joystick_knob.position = Vector2(67.5, 67.5) + stick_offset - joystick_knob.size * 0.5
+			if drag_delta.length() < 7.5:
 				touch_steering = Vector2.ZERO
 			else:
-				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 31.0
+				touch_steering = Vector2(drag_delta.x, -drag_delta.y) / 46.5
 				touch_steering = touch_steering.limit_length()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
