@@ -1966,15 +1966,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				area_gesture_overlay.queue_redraw()
 			get_viewport().set_input_as_handled()
 		elif not touch.pressed and mega_pinch_active:
-			if mega_pinch_touches.has(touch.index):
-				mega_pinch_touches.erase(touch.index)
-			if mega_pinch_touches.size() >= 2:
-				var remaining_ids := mega_pinch_touches.keys()
-				mega_pinch_target_screen = ((mega_pinch_touches[remaining_ids[0]] as Vector2) + (mega_pinch_touches[remaining_ids[1]] as Vector2)) * 0.5
-			elif mega_pinch_touches.size() == 1:
-				var remaining_id = mega_pinch_touches.keys()[0]
-				mega_pinch_target_screen = mega_pinch_touches[remaining_id]
 			var pinch_valid := mega_pinch_start_distance - _get_current_pinch_distance() >= 45.0
+			if mega_pinch_touches.size() >= 2:
+				var pinch_ids_at_release := mega_pinch_touches.keys()
+				mega_pinch_target_screen = ((mega_pinch_touches[pinch_ids_at_release[0]] as Vector2) + (mega_pinch_touches[pinch_ids_at_release[1]] as Vector2)) * 0.5
+			elif mega_pinch_touches.size() == 1:
+				mega_pinch_target_screen = mega_pinch_touches[mega_pinch_touches.keys()[0]]
+			mega_pinch_touches.erase(touch.index)
 			mega_pinch_active = false
 			mega_pinch_touches.clear()
 			if pinch_valid and mega_laser_countdown <= 0.0:
