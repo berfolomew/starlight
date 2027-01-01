@@ -10,7 +10,7 @@ const SPEED_UP_STAGES: int = 5
 const MANEUVERING_SPEED_STAGES: int = 5
 const SPECIAL_SPEED_STAGES: int = 5
 const BOOST_SPEED_MULTIPLIER: float = 1.5
-const AREA_STRIKE_COOLDOWN: float = 6.0
+const AREA_STRIKE_COOLDOWN: float = 15.0
 const ACCELERATION: float = 24.0
 const BRAKE_DECELERATION: float = 135.0
 const VELOCITY_ALIGNMENT: float = 1.65
@@ -615,9 +615,6 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
-	area_strike_button = _add_hud_button(root, "AREA STRIKE", Vector2(-380.0, -425.0), _toggle_area_strike_mode)
-	area_strike_button.custom_minimum_size = Vector2(170.0, 48.0)
-	area_strike_button.offset_right = -210.0
 	_build_area_gesture_overlay(root)
 	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
@@ -783,10 +780,10 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	area_gesture_overlay.name = "AreaStrikeGesture"
 	area_gesture_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	area_gesture_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	area_gesture_overlay.visible = false
+	area_gesture_overlay.visible = true
 	parent.add_child(area_gesture_overlay)
-	area_status_label = _make_label("AREA STRIKE  ·  READY", 12)
-	area_status_label.position = Vector2(-380.0, -515.0)
+	area_status_label = _make_label("DRAW A CIRCLE TO AREA STRIKE  ·  15s COOLDOWN", 12)
+	area_status_label.position = Vector2(-380.0, -270.0)
 	area_status_label.anchor_left = 1.0
 	area_status_label.anchor_right = 1.0
 	area_status_label.anchor_top = 1.0
@@ -809,6 +806,8 @@ func _toggle_area_strike_mode() -> void:
 		area_gesture_overlay.queue_redraw()
 
 func _complete_area_strike() -> void:
+	if area_strike_cooldown > 0.0:
+		return
 	if area_gesture_points.size() < 12:
 		if is_instance_valid(area_status_label):
 			area_status_label.text = "AREA STRIKE  ·  DRAW A LARGER CIRCLE"
@@ -822,7 +821,7 @@ func _complete_area_strike() -> void:
 	var path_length := 0.0
 	for point_index in range(1, area_gesture_points.size()):
 		path_length += area_gesture_points[point_index - 1].distance_to(area_gesture_points[point_index])
-	if radius < 28.0 or closure_distance > maxf(38.0, radius * 0.42) or path_length < radius * 3.2:
+	if radius < 28.0 or closure_distance > maxf(64.0, radius * 0.65) or path_length < radius * 3.2:
 		if is_instance_valid(area_status_label):
 			area_status_label.text = "AREA STRIKE  ·  CLOSE THE CIRCLE"
 		return
@@ -840,12 +839,7 @@ func _complete_area_strike() -> void:
 		_launch_area_missile(meteor)
 	area_strike_cooldown = AREA_STRIKE_COOLDOWN
 	if is_instance_valid(area_status_label):
-		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED" % targets.size()
-	area_strike_armed = false
-	if is_instance_valid(area_strike_button):
-		area_strike_button.text = "AREA STRIKE"
-	if is_instance_valid(area_gesture_overlay):
-		area_gesture_overlay.visible = false
+		area_status_label.text = "AREA STRIKE  ·  %d TARGETS MARKED  ·  15s COOLDOWN" % targets.size()
 
 func _launch_area_missile(meteor: Node3D) -> void:
 	if not is_instance_valid(meteor) or not meteor.visible:
@@ -1709,8 +1703,8 @@ func _update_area_strike_cooldown(delta: float) -> void:
 	if is_instance_valid(area_strike_button):
 		area_strike_button.disabled = area_strike_cooldown > 0.0
 		area_strike_button.text = "AREA STRIKE  %.1f" % area_strike_cooldown if area_strike_cooldown > 0.0 else "AREA STRIKE"
-	if area_strike_cooldown <= 0.0 and is_instance_valid(area_status_label):
-		area_status_label.text = "AREA STRIKE  ·  READY"
+	if is_instance_valid(area_status_label):
+		area_status_label.text = "AREA STRIKE  ·  COOLDOWN %.1fs" % area_strike_cooldown if area_strike_cooldown > 0.0 else "DRAW A CIRCLE TO AREA STRIKE  ·  READY"
 
 func _update_hud() -> void:
 	if not is_instance_valid(speed_label):
@@ -1789,28 +1783,30 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if area_strike_armed:
-			if touch.pressed and area_gesture_touch_index < 0:
-				area_gesture_touch_index = touch.index
-				area_gesture_points = PackedVector2Array([touch.position])
-				if is_instance_valid(area_gesture_overlay):
-					area_gesture_overlay.points = area_gesture_points
-					area_gesture_overlay.drawing = true
-					area_gesture_overlay.queue_redraw()
-				get_viewport().set_input_as_handled()
-			elif not touch.pressed and touch.index == area_gesture_touch_index:
-				area_gesture_points.append(touch.position)
-				_complete_area_strike()
-				area_gesture_touch_index = -1
-				if is_instance_valid(area_gesture_overlay):
-					area_gesture_overlay.drawing = false
-					area_gesture_overlay.points = PackedVector2Array()
-					area_gesture_overlay.queue_redraw()
-				get_viewport().set_input_as_handled()
-		elif touch.pressed:
-			_select_target_at_screen_position(touch.position)
+		if touch.pressed and area_gesture_touch_index < 0:
+			area_gesture_touch_index = touch.index
+			area_gesture_points = PackedVector2Array([touch.position])
+			if is_instance_valid(area_gesture_overlay):
+				area_gesture_overlay.points = area_gesture_points
+				area_gesture_overlay.drawing = true
+				area_gesture_overlay.queue_redraw()
 			get_viewport().set_input_as_handled()
-	elif event is InputEventScreenDrag and area_strike_armed:
+		elif not touch.pressed and touch.index == area_gesture_touch_index:
+			area_gesture_points.append(touch.position)
+			var gesture_distance := 0.0
+			for point_index in range(1, area_gesture_points.size()):
+				gesture_distance += area_gesture_points[point_index - 1].distance_to(area_gesture_points[point_index])
+			if area_gesture_points.size() >= 4 and gesture_distance >= 48.0:
+				_complete_area_strike()
+			else:
+				_select_target_at_screen_position(touch.position)
+			area_gesture_touch_index = -1
+			if is_instance_valid(area_gesture_overlay):
+				area_gesture_overlay.drawing = false
+				area_gesture_overlay.points = PackedVector2Array()
+				area_gesture_overlay.queue_redraw()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == area_gesture_touch_index:
 			if area_gesture_points.is_empty() or area_gesture_points[area_gesture_points.size() - 1].distance_to(drag.position) >= 5.0:
