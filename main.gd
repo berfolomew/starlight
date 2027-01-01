@@ -562,6 +562,9 @@ func _build_hud() -> void:
 	add_child(layer)
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# This HUD root covers the entire screen. It must not consume empty-space
+	# touches, or _unhandled_input can never receive meteor-selection taps.
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
 
 	speed_label = _make_label("", 22)
@@ -775,6 +778,7 @@ func _build_targeting_reticle(parent: Control) -> void:
 	weapon_status_label.offset_top = 257.0
 	weapon_status_label.offset_bottom = 281.0
 	weapon_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	weapon_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(weapon_status_label)
 
 func _build_crash_overlay(parent: Control) -> void:
