@@ -40,6 +40,8 @@ var hint_label: Label
 var throttle_label: Label
 var speed_upgrade_button: Button
 var speed_upgrade_stage: int = 0
+var evasive_controls: VBoxContainer
+var dodge_velocity: Vector3 = Vector3.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
 var joystick_caption: Label
@@ -199,7 +201,8 @@ func _update_flight(delta: float) -> void:
 	var forward_velocity := -ship.global_basis.z * current_speed
 	var alignment := 1.0 - exp(-VELOCITY_ALIGNMENT * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
-	ship.global_position += velocity * delta
+	ship.global_position += (velocity + dodge_velocity) * delta
+	dodge_velocity = dodge_velocity.lerp(Vector3.ZERO, 1.0 - exp(-12.0 * delta))
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -273,6 +276,7 @@ func _build_hud() -> void:
 	_add_hud_button(root, "THROTTLE +", Vector2(-284.0, -142.0), _increase_throttle)
 	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
 	_add_speed_upgrade_button(root)
+	_add_evasive_controls(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
 	speed_upgrade_button = Button.new()
@@ -305,6 +309,65 @@ func _get_effective_max_speed() -> float:
 func _increase_max_speed() -> void:
 	if speed_upgrade_stage < SPEED_UP_STAGES:
 		speed_upgrade_stage += 1
+
+func _add_evasive_controls(parent: Control) -> void:
+	evasive_controls = VBoxContainer.new()
+	evasive_controls.name = "EvasiveManeuversControls"
+	evasive_controls.anchor_left = 1.0
+	evasive_controls.anchor_right = 1.0
+	evasive_controls.anchor_top = 0.0
+	evasive_controls.anchor_bottom = 0.0
+	evasive_controls.offset_left = -202.0
+	evasive_controls.offset_right = -18.0
+	evasive_controls.offset_top = 18.0
+	evasive_controls.offset_bottom = 190.0
+	evasive_controls.add_theme_constant_override("separation", 8)
+	parent.add_child(evasive_controls)
+
+	var reveal_button := _make_evasive_button("EVASIVE MANEUVERS")
+	reveal_button.custom_minimum_size = Vector2(184.0, 48.0)
+	reveal_button.pressed.connect(_toggle_evasive_controls)
+	evasive_controls.add_child(reveal_button)
+
+	var dodge_left_button := _make_evasive_button("DODGE LEFT")
+	dodge_left_button.custom_minimum_size = Vector2(184.0, 48.0)
+	dodge_left_button.pressed.connect(_start_dodge.bind(-1.0))
+	dodge_left_button.name = "DodgeLeftButton"
+	dodge_left_button.visible = false
+	evasive_controls.add_child(dodge_left_button)
+
+	var dodge_right_button := _make_evasive_button("DODGE RIGHT")
+	dodge_right_button.custom_minimum_size = Vector2(184.0, 48.0)
+	dodge_right_button.pressed.connect(_start_dodge.bind(1.0))
+	dodge_right_button.name = "DodgeRightButton"
+	dodge_right_button.visible = false
+	evasive_controls.add_child(dodge_right_button)
+
+func _make_evasive_button(button_text: String) -> Button:
+	var button := Button.new()
+	button.text = button_text
+	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.12, 0.22, 0.94)
+	style.border_color = Color(0.2, 0.82, 1.0, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(9)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	return button
+
+func _toggle_evasive_controls() -> void:
+	if not is_instance_valid(evasive_controls):
+		return
+	for child in evasive_controls.get_children():
+		if child is Button and (child as Button).name in ["DodgeLeftButton", "DodgeRightButton"]:
+			child.visible = not child.visible
+
+func _start_dodge(direction: float) -> void:
+	# A short lateral impulse; normal forward flight and throttle remain active.
+	dodge_velocity = ship.global_basis.x * direction * 42.0
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 15)
