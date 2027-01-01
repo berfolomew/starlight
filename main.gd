@@ -280,15 +280,15 @@ func _update_environment() -> void:
 			object.global_position.y = randf_range(-70.0, 70.0)
 
 func _update_camera(delta: float) -> void:
-	if named_maneuver_timer > 0.0:
-		# Lock the chase rig to the moving ship during scripted figures so large
-		# loops, climbs, and spins cannot leave the aircraft outside the frame.
-		camera_rig.global_position = ship.global_position
-		camera.look_at(ship.global_position)
-	else:
-		var desired_position := ship.global_position + Vector3(0.0, 5.2, 12.5)
-		camera_rig.global_position = camera_rig.global_position.lerp(desired_position, 1.0 - exp(-5.5 * delta))
-		camera.look_at(ship.global_position - ship.global_basis.z * 15.0 + Vector3(0.0, 1.0, 0.0))
+	# Keep one consistent ship-relative chase view in and out of maneuvers.
+	# The rig follows the ship's full orientation, so the camera finishes each
+	# figure behind the ship, aligned with its new heading, without a view snap.
+	var desired_transform := ship.global_transform
+	camera_rig.global_transform = camera_rig.global_transform.interpolate_with(desired_transform, 1.0 - exp(-8.0 * delta))
+	camera.look_at(
+		ship.global_position - ship.global_basis.z * 18.0,
+		ship.global_basis.y
+	)
 	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() + BOOST_SPEED_BONUS), 0.0, 1.0))
 
 func _build_hud() -> void:
