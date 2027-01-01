@@ -204,7 +204,7 @@ func _update_flight(delta: float) -> void:
 
 func _get_steering_input() -> Vector2:
 	if steering_touch_index >= 0:
-		return touch_steering
+		return -touch_steering # Match the inverted keyboard pitch and yaw axes.
 	var x := 0.0
 	var y := 0.0
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
