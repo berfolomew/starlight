@@ -9,7 +9,7 @@ const BASE_MAX_SPEED: float = 60.0
 const SPEED_UP_STAGES: int = 5
 const BOOST_SPEED_BONUS: float = 28.0
 const ACCELERATION: float = 24.0
-const BRAKE_DECELERATION: float = 42.0
+const BRAKE_DECELERATION: float = 135.0
 const VELOCITY_ALIGNMENT: float = 1.65
 const PITCH_RATE: float = 1.15
 const YAW_RATE: float = 1.25
@@ -28,6 +28,8 @@ var throttle: float = 0.5
 var fuel: float = MAX_FUEL
 var boost_timer: float = 0.0
 var brake_timer: float = 0.0
+var brake_pitch: float = 0.0
+var brake_flames: Array[MeshInstance3D] = []
 var barrel_roll_timer: float = 0.0
 
 var steering_touch_index: int = -1
@@ -138,6 +140,25 @@ func _build_ship() -> void:
 		engine_material.emission = Color(0.02, 0.45, 0.9)
 		ship.add_child(engine)
 
+		# Downward-facing retro-thruster plume, shown only while braking.
+		var flame := MeshInstance3D.new()
+		var flame_mesh := CylinderMesh.new()
+		flame_mesh.top_radius = 0.09
+		flame_mesh.bottom_radius = 0.30
+		flame_mesh.height = 1.35
+		flame.mesh = flame_mesh
+		var flame_material := StandardMaterial3D.new()
+		flame_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		flame_material.albedo_color = Color(0.20, 0.78, 1.0, 0.88)
+		flame_material.emission_enabled = true
+		flame_material.emission = Color(0.12, 0.62, 1.0) * 2.2
+		flame_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		flame.material_override = flame_material
+		flame.position = Vector3(side * 0.48, -0.98, 0.15)
+		flame.visible = false
+		ship.add_child(flame)
+		brake_flames.append(flame)
+
 func _make_box(position: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -206,13 +227,20 @@ func _update_flight(delta: float) -> void:
 		target_speed = effective_max_speed + BOOST_SPEED_BONUS
 	if brake_timer > 0.0:
 		target_speed = 0.0
+	var brake_pitch_target := 0.58 if brake_timer > 0.0 else 0.0
+	var next_brake_pitch := move_toward(brake_pitch, brake_pitch_target, 2.8 * delta)
+	ship.rotate_object_local(Vector3.RIGHT, next_brake_pitch - brake_pitch)
+	brake_pitch = next_brake_pitch
+	for flame in brake_flames:
+		flame.visible = brake_timer > 0.0
 	if fuel <= 0.0:
 		target_speed = 0.0
 
 	var deceleration := BRAKE_DECELERATION if brake_timer > 0.0 or fuel <= 0.0 else ACCELERATION
 	current_speed = move_toward(current_speed, target_speed, deceleration * delta)
 	var forward_velocity := -ship.global_basis.z * current_speed
-	var alignment := 1.0 - exp(-VELOCITY_ALIGNMENT * delta)
+	var alignment_rate := 8.0 if brake_timer > 0.0 else VELOCITY_ALIGNMENT
+	var alignment := 1.0 - exp(-alignment_rate * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
 	ship.global_position += velocity * delta + ship.global_basis.x * dodge_lateral_speed * delta
 
@@ -526,7 +554,7 @@ func _activate_boost() -> void:
 		boost_timer = 1.8
 
 func _activate_brake() -> void:
-	brake_timer = 1.0
+	brake_timer = 1.15
 
 func _start_barrel_roll() -> void:
 	if barrel_roll_timer <= 0.0:
