@@ -296,8 +296,11 @@ func _update_flight(delta: float) -> void:
 	if named_maneuver_timer <= 0.0:
 		# Star Fox-style on-rails movement: the ship moves directly through a
 		# bounded screen-space flight area while forward travel remains automatic.
+		# Banking while steering tightens the screen-space turn, echoing
+		# Star Fox's separate bank controls without changing forward heading.
+		var turn_assist := 1.35 if absf(roll_input) > 0.1 and absf(steering.x) > 0.1 else 1.0
 		var target_screen_velocity := Vector2(
-			steering.x * MAX_LATERAL_SPEED,
+			steering.x * MAX_LATERAL_SPEED * turn_assist,
 			steering.y * MAX_VERTICAL_SPEED
 		)
 		var screen_acceleration := SCREEN_ACCELERATION if steering.length_squared() > 0.001 else SCREEN_DECELERATION
