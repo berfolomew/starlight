@@ -1,27 +1,32 @@
-# Starlight — The Last Lantern
+# Starlight — Flight Simulator Foundation
 
-A Godot 4.8 mobile-renderer space-adventure prototype. The project is intentionally self-contained: `main.tscn` hosts the runtime-built world and `main.gd` coordinates flight, combat, ship refits, mission state, UI, and save data.
+Starlight is a Godot 4.8 3D spaceflight prototype. This branch deliberately contains only the foundational flight experience. Combat, missions, enemies, companions, career progression, credits, shipyard/refitting, and landing objectives are not part of this build.
 
 ## Run
 
 Open `project.godot` in Godot 4.8+ and run `res://main.tscn`.
 
-## Current playable loop
+## Current flight prototype
 
-- Launch a patrol from the flight deck. Clear the raiders, then approach the beacon and land.
-- Desktop: WASD / arrows to steer, mouse position while holding left mouse to aim/fire, Space to fire, Shift to roll, E to land, Escape to pause.
-- Touch: drag the left half to steer; use the on-screen roll, fire, brake and land controls. Drag on the right to aim.
-- Visit the Orbital Shipyard between sorties to refit hull, tank, gun, gyro and landing skids.
-- Companion Mira periodically fires support shots during flight. Career level advances the location rotation among the asteroid belt, ocean moon and volcanic orbit.
+- A 3D player ship with a third-person chase camera.
+- A space environment with a continuous field of stars and asteroids for visual orientation.
+- Momentum-based flight: the ship's velocity takes time to align with its facing direction, so turns produce a readable drift rather than instant screen-position movement.
+- Throttle, acceleration, deceleration, braking, and a temporary boost.
+- Pitch, yaw, roll, and a full barrel-roll maneuver.
+- Fuel use, a fuel readout, and engine-out gliding when fuel is exhausted.
+- Keyboard controls and touchscreen steering/buttons.
 
-## Implemented prototype systems
+## Controls
 
-The project includes persisted credits/build selection, fuel depletion and hull failure, multiple enemy profiles, a multi-hit Dreadwing boss profile on every third career level, a moving roll maneuver, independent aim / square target feedback, approach-distance and alignment-based landing score, and runtime-assembled visible fuel tanks and skids.
+| Action | Keyboard | Touch |
+|---|---|---|
+| Pitch / yaw | W/S and A/D or arrow keys | Drag on the left half of the screen |
+| Roll | Q/E | ROLL button |
+| Barrel roll | E | ROLL button |
+| Increase / decrease throttle | R/F | THROTTLE + / THROTTLE - |
+| Brake | Space | BRAKE button |
+| Boost | Shift | BOOST button |
 
-## Known limitations
+## Scope
 
-This remains a prototype, not the full production brief. Locations currently rotate mission naming and scenery does not yet provide distinct fully authored biomes or travel gameplay. Enemy designs are procedural mesh assemblies; there are no original imported character/ship models, animation sets, boss phases, enemy projectile behaviors, companion dialogue/progression tree, mission map, or authored landing cinematic. Audio, automated tests, export/mobile-device testing, and capture recording have not yet been supplied. The current fixed-coordinate UI needs device-level landscape and safe-area validation. The game code remains concentrated in `main.gd`.
-
-## Source control
-
-Source-control metadata/CLI was unavailable in the supplied workspace during this iteration. No branch or commit can therefore be reported from this environment.
+This is a flight-control foundation, not a complete game. The next development work should be driven by hands-on flight testing: control feel, turning response, momentum, speed range, camera behavior, and maneuver readability. Do not add combat, missions, progression, shipyard, or other game systems until the flight experience has been tested and approved.
