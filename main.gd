@@ -269,14 +269,15 @@ func _update_flight(delta: float) -> void:
 		var next_reversal_timer := maxf(0.0, pursuit_reversal_timer - delta)
 		var reversal_progress := 1.0 - next_reversal_timer / PURSUIT_REVERSAL_DURATION
 		var reversal_angle := PI * reversal_progress
-		# Fly a tight upward half-circle and finish facing back along the approach path.
+		var reversal_roll := PI * clampf((reversal_progress - 0.7) / 0.3, 0.0, 1.0)
+		# Half-loop followed by a half-roll to finish upright on the reversed heading.
 		var forward_arc := pursuit_reversal_start_forward * PURSUIT_REVERSAL_RADIUS * sin(reversal_angle)
 		var upward_arc := pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * (1.0 - cos(reversal_angle))
-		ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, reversal_angle)
+		ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, reversal_angle) * Quaternion(Vector3.FORWARD, reversal_roll)
 		ship.global_position = pursuit_reversal_start_position + forward_arc + upward_arc
 		pursuit_reversal_timer = next_reversal_timer
 		if pursuit_reversal_timer <= 0.0:
-			ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, PI)
+			ship.quaternion = pursuit_reversal_start_rotation * Quaternion(Vector3.RIGHT, PI) * Quaternion(Vector3.FORWARD, PI)
 			ship.global_position = pursuit_reversal_start_position + pursuit_reversal_start_up * PURSUIT_REVERSAL_RADIUS * 2.0
 
 	if barrel_roll_timer > 0.0:
@@ -542,7 +543,7 @@ func _add_pursuit_reversal_control(parent: Control) -> void:
 	pursuit_reversal_controls.offset_top = 402.0
 	pursuit_reversal_controls.offset_bottom = 458.0
 	parent.add_child(pursuit_reversal_controls)
-	var reversal_button := _make_evasive_button("PURSUIT REVERSAL")
+	var reversal_button := _make_evasive_button("IMMELMANN TURN")
 	reversal_button.custom_minimum_size = Vector2(184.0, 48.0)
 	reversal_button.pressed.connect(_start_pursuit_reversal)
 	pursuit_reversal_controls.add_child(reversal_button)
