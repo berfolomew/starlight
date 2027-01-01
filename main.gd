@@ -215,7 +215,7 @@ func _get_steering_input() -> Vector2:
 		y += 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		y -= 1.0
-	return Vector2(x, y).limit_length()
+	return -Vector2(x, y).limit_length() # Inverted pitch and yaw for keyboard and touchscreen controls.
 
 func _update_environment() -> void:
 	for object in environment_objects:
