@@ -669,6 +669,9 @@ func _update_launch_animation(delta: float) -> void:
 	var eased := progress * progress * (3.0 - 2.0 * progress)
 	ship.global_position = launch_start_position + Vector3(0.0, 1.8 * sin(progress * PI), -82.0 * eased)
 	ship.rotation.z = sin(progress * PI * 2.0) * 0.035
+	camera_rig.global_position = ship.global_position
+	camera_rig.global_basis = Basis.IDENTITY
+	camera.look_at(ship.global_position + Vector3(0.0, 2.0, -18.0), Vector3.UP)
 	if launch_timer <= 0.0:
 		ship.rotation = Vector3.ZERO
 		launched = true
