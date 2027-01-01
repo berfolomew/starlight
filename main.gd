@@ -1087,7 +1087,7 @@ func _fire_mega_laser() -> void:
 		var viewport_center := get_viewport().get_visible_rect().size * 0.5
 		area_gesture_overlay.show_blast(PackedVector2Array([viewport_center, mega_pinch_target_screen]))
 	if is_instance_valid(mega_laser_status_label):
-		mega_laser_status_label.text = "MEGA LASER  ·  %d METEORS DESTROYED" % targets.size()
+		mega_laser_status_label.text = "MEGA LASER  ·  %d TARGETS DESTROYED" % targets.size()
 
 func _complete_line_blast() -> void:
 	if area_gesture_points.size() < 2:
@@ -1137,7 +1137,7 @@ func _complete_line_blast() -> void:
 			active_target = null
 		_destroy_combat_target(meteor)
 	if is_instance_valid(line_blast_status_label):
-		line_blast_status_label.text = "LINE BLAST  ·  %d METEORS HIT" % targets.size()
+		line_blast_status_label.text = "LINE BLAST  ·  %d TARGETS HIT" % targets.size()
 
 func _complete_area_strike() -> void:
 	if area_strike_cooldown > 0.0:
