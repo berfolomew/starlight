@@ -40,6 +40,7 @@ var weapon_fire_timer: float = 0.0
 var weapon_beam_timer: float = 0.0
 var meteor_health: Dictionary = {}
 var target_reticle: Control
+var weapon_status_label: Label
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
@@ -511,6 +512,8 @@ func _update_environment() -> void:
 		var object := environment_objects[object_index]
 		if not is_instance_valid(object):
 			continue
+		if not object.visible:
+			continue
 		var relative := object.global_position - ship.global_position
 		if object_index < 300:
 			if relative.z > 85.0:
@@ -762,17 +765,17 @@ func _build_targeting_reticle(parent: Control) -> void:
 	target_reticle.visible = false
 	target_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(target_reticle)
-	var label := _make_label("NOSE GUN  ·  TAP A METEOR TO LOCK", 12)
-	label.anchor_left = 0.5
-	label.anchor_right = 0.5
-	label.anchor_top = 0.5
-	label.anchor_bottom = 0.5
-	label.offset_left = -190.0
-	label.offset_right = 190.0
-	label.offset_top = 178.0
-	label.offset_bottom = 202.0
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parent.add_child(label)
+	weapon_status_label = _make_label("NOSE GUN  ·  TAP A METEOR TO LOCK", 12)
+	weapon_status_label.anchor_left = 0.5
+	weapon_status_label.anchor_right = 0.5
+	weapon_status_label.anchor_top = 0.5
+	weapon_status_label.anchor_bottom = 0.5
+	weapon_status_label.offset_left = -210.0
+	weapon_status_label.offset_right = 210.0
+	weapon_status_label.offset_top = 178.0
+	weapon_status_label.offset_bottom = 202.0
+	weapon_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(weapon_status_label)
 
 func _build_crash_overlay(parent: Control) -> void:
 	crash_overlay = Control.new()
@@ -844,58 +847,106 @@ func _select_target_at_screen_position(screen_position: Vector2) -> void:
 func _update_weapon(delta: float) -> void:
 	if is_instance_valid(target_reticle):
 		target_reticle.visible = true
-	if weapon_beam_timer > 0.0:
-		weapon_beam_timer = maxf(0.0, weapon_beam_timer - delta)
-		if weapon_beam_timer <= 0.0 and is_instance_valid(weapon_beam):
-			weapon_beam.visible = false
 	if not is_instance_valid(active_target) or not active_target.visible:
 		active_target = null
 		weapon_fire_timer = 0.0
+		if is_instance_valid(weapon_beam):
+			weapon_beam.visible = false
 		if is_instance_valid(target_reticle):
 			target_reticle.is_locked = false
 			target_reticle.queue_redraw()
+		if is_instance_valid(weapon_status_label):
+			weapon_status_label.text = "NOSE GUN  ·  TAP A METEOR TO LOCK"
 		return
 
-	# Fixed nose gun: the player aims by flying, never by moving the barrel.
-	# Keep the lock while the target is outside the envelope; pause fire until
-	# the player brings it back inside the firing area.
+	# The barrel stays fixed. The player aims by flying; the selected target
+	# remains locked while outside the envelope, but firing pauses until it returns.
 	var to_target := active_target.global_position - gun_pivot.global_position
 	var distance := to_target.length()
 	var forward := -ship.global_basis.z.normalized()
 	var inside_forward_arc := distance > 0.1 and forward.dot(to_target.normalized()) >= cos(deg_to_rad(18.0))
 	var projected := camera.unproject_position(active_target.global_position)
 	var inside_screen_envelope := not camera.is_position_behind(active_target.global_position) and projected.distance_to(get_viewport().get_visible_rect().size * 0.5) <= 158.0
+	var target_id := active_target.get_instance_id()
+	var health := float(meteor_health.get(target_id, 100.0))
 	if not inside_forward_arc or not inside_screen_envelope:
-		weapon_fire_timer = 0.0
+		if is_instance_valid(weapon_beam):
+			weapon_beam.visible = false
+		if is_instance_valid(weapon_status_label):
+			weapon_status_label.text = "TARGET LOCKED  ·  OUT OF RANGE  ·  HULL %d%%" % int(ceil(health))
 		return
 
-	weapon_fire_timer -= delta
-	if weapon_fire_timer <= 0.0:
-		weapon_fire_timer = 0.12
-		var target_id := active_target.get_instance_id()
-		var health := float(meteor_health.get(target_id, 100.0)) - 34.0
-		meteor_health[target_id] = health
-		var muzzle := gun_barrel.to_global(Vector3(0.0, 0.0, -0.52))
-		weapon_beam.global_position = (muzzle + active_target.global_position) * 0.5
-		weapon_beam.look_at(active_target.global_position, Vector3.UP)
-		weapon_beam.scale.z = distance
-		weapon_beam.visible = true
-		weapon_beam_timer = 0.045
-		if health <= 0.0:
-			meteor_health.erase(target_id)
-			active_target.global_position = ship.global_position + Vector3(0.0, 0.0, 120.0)
-			active_target = null
-			weapon_fire_timer = 0.0
-			if is_instance_valid(target_reticle):
-				target_reticle.is_locked = false
-				target_reticle.queue_redraw()
+	# Continuous automatic fire and continuous damage while the target is in range.
+	health = maxf(0.0, health - 85.0 * delta)
+	meteor_health[target_id] = health
+	var muzzle := gun_barrel.to_global(Vector3(0.0, 0.0, -0.52))
+	weapon_beam.global_position = (muzzle + active_target.global_position) * 0.5
+	weapon_beam.look_at(active_target.global_position, Vector3.UP)
+	weapon_beam.scale = Vector3.ONE
+	weapon_beam.scale.z = distance
+	weapon_beam.visible = true
+	if is_instance_valid(weapon_status_label):
+		weapon_status_label.text = "FIRING  ·  TARGET HULL %d%%" % int(ceil(health))
+	if health <= 0.0:
+		meteor_health.erase(target_id)
+		_destroy_meteor(active_target)
+		active_target = null
+		if is_instance_valid(weapon_beam):
+			weapon_beam.visible = false
+		if is_instance_valid(target_reticle):
+			target_reticle.is_locked = false
+			target_reticle.queue_redraw()
+		if is_instance_valid(weapon_status_label):
+			weapon_status_label.text = "TARGET DESTROYED  ·  TAP ANOTHER METEOR"
+
+func _destroy_meteor(meteor: Node3D) -> void:
+	if not is_instance_valid(meteor):
+		return
+	var burst_position := meteor.global_position
+	meteor.visible = false
+	var effect := Node3D.new()
+	effect.name = "MeteorDestructionBurst"
+	add_child(effect)
+	effect.global_position = burst_position
+	var tween := create_tween()
+	tween.set_parallel(true)
+	for shard_index in range(8):
+		var shard := MeshInstance3D.new()
+		var shard_mesh := BoxMesh.new()
+		var shard_size := randf_range(0.7, 1.5)
+		shard_mesh.size = Vector3.ONE * shard_size
+		shard.mesh = shard_mesh
+		var shard_material := StandardMaterial3D.new()
+		shard_material.albedo_color = Color(1.0, 0.38 + randf_range(0.0, 0.28), 0.08)
+		shard_material.emission_enabled = true
+		shard_material.emission = Color(1.0, 0.22, 0.035) * 2.2
+		shard_material.roughness = 0.7
+		shard.material_override = shard_material
+		effect.add_child(shard)
+		var direction := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).normalized()
+		tween.tween_property(shard, "position", direction * randf_range(5.0, 11.0), 0.58).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_property(shard, "scale", Vector3.ZERO, 0.58).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(Callable(self, "_finish_meteor_destruction").bind(meteor, effect))
+
+func _finish_meteor_destruction(meteor: Node3D, effect: Node3D) -> void:
+	if is_instance_valid(effect):
+		effect.queue_free()
+	if not is_instance_valid(meteor) or not is_instance_valid(ship):
+		return
+	meteor.global_position = ship.global_position + Vector3(
+		randf_range(-TUNNEL_HALF_WIDTH + 7.0, TUNNEL_HALF_WIDTH - 7.0),
+		randf_range(-TUNNEL_HALF_HEIGHT + 6.0, TUNNEL_HALF_HEIGHT - 6.0),
+		-randf_range(250.0, TUNNEL_LENGTH - 50.0)
+	)
+	meteor_health[meteor.get_instance_id()] = 100.0
+	meteor.visible = true
 
 func _check_meteor_collisions() -> bool:
 	if crashed or finished or not is_instance_valid(ship):
 		return crashed
 	for object_index in range(300, environment_objects.size()):
 		var meteor := environment_objects[object_index]
-		if not is_instance_valid(meteor):
+		if not is_instance_valid(meteor) or not meteor.visible:
 			continue
 		# A forgiving spherical collision envelope around the ship and each meteor.
 		var meteor_mesh := meteor.mesh as SphereMesh
@@ -1185,6 +1236,10 @@ func _update_minimap() -> void:
 		if meteor_index >= minimap_markers.size():
 			break
 		var object := environment_objects[object_index]
+		if not is_instance_valid(object) or not object.visible:
+			minimap_markers[meteor_index].visible = false
+			meteor_index += 1
+			continue
 		var local_offset := ship.global_basis.inverse() * (object.global_position - ship.global_position)
 		minimap_markers[meteor_index].visible = true
 		minimap_markers[meteor_index].position = Vector3(local_offset.x * 0.34, local_offset.y * 0.34, -local_offset.z * 0.20)
@@ -1554,9 +1609,6 @@ func _input(event: InputEvent) -> void:
 				touch_steering = Vector2.ZERO
 				joystick_knob.position = Vector2(45.75, 45.75)
 				get_viewport().set_input_as_handled()
-			elif launched and not crashed and not finished:
-				_select_target_at_screen_position(touch.position)
-				get_viewport().set_input_as_handled()
 		else:
 			if touch.index == minimap_touch_index:
 				minimap_touch_index = -1
@@ -1590,6 +1642,15 @@ func _input(event: InputEvent) -> void:
 			_activate_boost()
 		elif key == KEY_B:
 			_start_barrel_roll()
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Let GUI buttons receive touch presses first. Only taps that no Control
+	# handled are interpreted as target-selection taps in the flight view.
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and launched and not crashed and not finished:
+			_select_target_at_screen_position(touch.position)
+			get_viewport().set_input_as_handled()
 
 func _increase_throttle() -> void:
 	throttle = minf(1.0, throttle + 0.1)
