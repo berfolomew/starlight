@@ -43,7 +43,6 @@ var speed_upgrade_stage: int = 0
 var evasive_controls: VBoxContainer
 const DODGE_DURATION: float = 0.82
 const DODGE_DISTANCE: float = 22.0
-var dodge_timer: float = 0.0
 var dodge_direction: float = 0.0
 const SWOOP_DURATION: float = 0.725
 const SWOOP_DISTANCE: float = 22.0
@@ -51,12 +50,6 @@ const SWOOP_BANK_ANGLE: float = 0.85
 const SWOOP_DROP_DEPTH: float = 7.0
 const PURSUIT_REVERSAL_DURATION: float = 0.95
 const PURSUIT_REVERSAL_RADIUS: float = 9.0
-var pursuit_reversal_timer: float = 0.0
-var pursuit_reversal_start_position: Vector3 = Vector3.ZERO
-var pursuit_reversal_start_rotation: Quaternion = Quaternion.IDENTITY
-var pursuit_reversal_start_forward: Vector3 = Vector3.FORWARD
-var pursuit_reversal_start_up: Vector3 = Vector3.UP
-var pursuit_reversal_controls: VBoxContainer
 var named_maneuver: String = ""
 var named_maneuver_timer: float = 0.0
 var named_maneuver_duration: float = 1.5
@@ -66,7 +59,6 @@ var named_maneuver_start_forward: Vector3 = Vector3.FORWARD
 var named_maneuver_start_up: Vector3 = Vector3.UP
 var named_maneuver_start_right: Vector3 = Vector3.RIGHT
 var aerobatics_panel: VBoxContainer
-var swoop_timer: float = 0.0
 var swoop_direction: float = 0.0
 var swoop_start_rotation: Quaternion = Quaternion.IDENTITY
 var swoop_last_vertical_offset: float = 0.0
@@ -225,6 +217,9 @@ func _update_flight(delta: float) -> void:
 		brake_timer = 0.12
 	brake_timer = maxf(0.0, brake_timer - delta)
 	boost_timer = maxf(0.0, boost_timer - delta)
+
+	if named_maneuver_timer > 0.0:
+		_update_named_maneuver(delta)
 
 	if named_maneuver_timer <= 0.0:
 		ship.rotate_object_local(Vector3.RIGHT, pitch_input * PITCH_RATE * delta)
