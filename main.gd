@@ -743,4 +743,3 @@ func _activate_boost() -> void:
 
 func _activate_brake() -> void:
 	brake_timer = 1.15
-
