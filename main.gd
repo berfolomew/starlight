@@ -1593,15 +1593,23 @@ func _update_named_maneuver(delta: float) -> void:
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 11)
-	joystick_caption.position = Vector2(52.0, 312.0)
-	joystick_caption.size = Vector2(111.0, 20.0)
+	joystick_caption.anchor_top = 0.5
+	joystick_caption.anchor_bottom = 0.5
+	joystick_caption.offset_left = 52.0
+	joystick_caption.offset_right = 163.0
+	joystick_caption.offset_top = -88.0
+	joystick_caption.offset_bottom = -68.0
 	joystick_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(joystick_caption)
 
 	joystick_base = Panel.new()
 	joystick_base.name = "TouchFlightStick"
-	joystick_base.position = Vector2(40.0, 333.0)
-	joystick_base.size = Vector2(135.0, 135.0)
+	joystick_base.anchor_top = 0.5
+	joystick_base.anchor_bottom = 0.5
+	joystick_base.offset_left = 40.0
+	joystick_base.offset_right = 175.0
+	joystick_base.offset_top = -67.5
+	joystick_base.offset_bottom = 67.5
 	var base_style := StyleBoxFlat.new()
 	base_style.bg_color = Color(0.025, 0.09, 0.16, 0.48)
 	base_style.border_color = Color(0.25, 0.72, 0.92, 0.9)
@@ -1686,10 +1694,12 @@ func _add_hud_button_left(parent: Control, text_value: String, bottom_left_offse
 	button.pressed.connect(callback)
 	button.anchor_left = 0.0
 	button.anchor_right = 0.0
-	button.anchor_top = 0.0
-	button.anchor_bottom = 0.0
-	button.position = Vector2(bottom_left_offset.x, 800.0 + bottom_left_offset.y)
-	button.size = Vector2(96.0, 44.0)
+	button.anchor_top = 0.5
+	button.anchor_bottom = 0.5
+	button.offset_left = bottom_left_offset.x
+	button.offset_right = bottom_left_offset.x + 96.0
+	button.offset_top = bottom_left_offset.y + 400.0
+	button.offset_bottom = bottom_left_offset.y + 444.0
 	parent.add_child(button)
 
 func _update_area_strike_cooldown(delta: float) -> void:
