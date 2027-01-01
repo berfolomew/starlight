@@ -15,6 +15,9 @@ const PITCH_RATE: float = 1.15
 const YAW_RATE: float = 1.25
 const ROLL_RATE: float = 1.8
 const MAX_FUEL: float = 100.0
+const TUNNEL_HALF_WIDTH: float = 118.0
+const TUNNEL_HALF_HEIGHT: float = 72.0
+const MIN_FORWARD_ALIGNMENT: float = 0.28
 
 var ship: Node3D
 var camera_rig: Node3D
@@ -293,11 +296,27 @@ func _update_flight(delta: float) -> void:
 	velocity = velocity.lerp(forward_velocity, alignment)
 	if named_maneuver_timer <= 0.0:
 		ship.global_position += velocity * delta
+	_enforce_forward_tunnel()
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
 		fuel_rate += 0.9
 	fuel = maxf(0.0, fuel - fuel_rate * delta)
+
+func _enforce_forward_tunnel() -> void:
+	# Fixed forward corridor: clamp the ship inside an invisible elliptical tunnel.
+	var position := ship.global_position
+	position.x = clampf(position.x, -TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH)
+	position.y = clampf(position.y, -TUNNEL_HALF_HEIGHT, TUNNEL_HALF_HEIGHT)
+	ship.global_position = position
+
+	# Prevent the ship's nose from crossing into a sideways or reverse heading.
+	var forward := -ship.global_basis.z.normalized()
+	var corridor_forward := Vector3(0.0, 0.0, -1.0)
+	if forward.dot(corridor_forward) < MIN_FORWARD_ALIGNMENT:
+		var corrected_forward := forward.slerp(corridor_forward, 0.12).normalized()
+		var correction := Quaternion(forward, corrected_forward)
+		ship.global_basis = Basis(correction) * ship.global_basis
 
 func _get_steering_input() -> Vector2:
 	if steering_touch_index >= 0:
@@ -324,9 +343,9 @@ func _update_environment() -> void:
 			if relative.z > 85.0:
 				object.global_position = Vector3(randf_range(-360.0, 360.0), randf_range(-220.0, 220.0), ship.global_position.z - randf_range(800.0, 2200.0))
 			continue
-		var outside_bounds := absf(relative.x) > 260.0 or absf(relative.y) > 150.0 or relative.z > 85.0 or relative.z < -1750.0
+		var outside_bounds := absf(relative.x) > TUNNEL_HALF_WIDTH or absf(relative.y) > TUNNEL_HALF_HEIGHT or relative.z > 85.0 or relative.z < -1750.0
 		if outside_bounds:
-			object.global_position = ship.global_position + Vector3(randf_range(-245.0, 245.0), randf_range(-135.0, 135.0), -randf_range(250.0, 1650.0))
+			object.global_position = ship.global_position + Vector3(randf_range(-TUNNEL_HALF_WIDTH + 8.0, TUNNEL_HALF_WIDTH - 8.0), randf_range(-TUNNEL_HALF_HEIGHT + 8.0, TUNNEL_HALF_HEIGHT - 8.0), -randf_range(250.0, 1650.0))
 
 func _update_camera(delta: float) -> void:
 	# Keep one consistent ship-relative chase view in and out of maneuvers.
@@ -452,7 +471,7 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["IMMELMANN TURN", "SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "PUGACHEV'S COBRA", "TAIL SLIDE", "REVERSE HALF-CUBAN EIGHT", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD TURN", "SNAP ROLL"]
+	var maneuvers := ["AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "VERTICAL ROLL", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := ManeuverDragButton.new()
 		button.maneuver_id = maneuver_name
@@ -683,8 +702,9 @@ func _update_named_maneuver(delta: float) -> void:
 			forward_offset = 28.0 * t
 			roll = TAU * t
 		"LOOP":
-			forward_offset = 18.0 * sin(TAU * t)
-			vertical = 18.0 * (1.0 - cos(TAU * t))
+			# A forward-progressing loop; the ship never travels backward along the corridor.
+			forward_offset = 34.0 * t
+			vertical = 18.0 * sin(TAU * t)
 			pitch = TAU * t
 		"SCISSORS":
 			# Repeated crossing arcs; a second reference aircraft is needed for full tactical context.
