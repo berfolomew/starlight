@@ -59,6 +59,15 @@ var pursuit_reversal_start_rotation: Quaternion = Quaternion.IDENTITY
 var pursuit_reversal_start_forward: Vector3 = Vector3.FORWARD
 var pursuit_reversal_start_up: Vector3 = Vector3.UP
 var pursuit_reversal_controls: VBoxContainer
+var named_maneuver: String = ""
+var named_maneuver_timer: float = 0.0
+var named_maneuver_duration: float = 1.5
+var named_maneuver_start_position: Vector3 = Vector3.ZERO
+var named_maneuver_start_rotation: Quaternion = Quaternion.IDENTITY
+var named_maneuver_start_forward: Vector3 = Vector3.FORWARD
+var named_maneuver_start_up: Vector3 = Vector3.UP
+var named_maneuver_start_right: Vector3 = Vector3.RIGHT
+var aerobatics_panel: VBoxContainer
 var swoop_timer: float = 0.0
 var swoop_direction: float = 0.0
 var swoop_start_rotation: Quaternion = Quaternion.IDENTITY
@@ -253,6 +262,9 @@ func _update_flight(delta: float) -> void:
 			ship.quaternion = swoop_start_rotation
 			swoop_last_vertical_offset = 0.0
 
+	if named_maneuver_timer > 0.0:
+		_update_named_maneuver(delta)
+
 	if pursuit_reversal_timer > 0.0:
 		var next_reversal_timer := maxf(0.0, pursuit_reversal_timer - delta)
 		var reversal_progress := 1.0 - next_reversal_timer / PURSUIT_REVERSAL_DURATION
@@ -271,7 +283,7 @@ func _update_flight(delta: float) -> void:
 		var roll_step := TAU * delta / BARREL_ROLL_DURATION
 		ship.rotate_object_local(Vector3.FORWARD, roll_step)
 		barrel_roll_timer = maxf(0.0, barrel_roll_timer - delta)
-	elif swoop_timer <= 0.0 and pursuit_reversal_timer <= 0.0:
+	elif swoop_timer <= 0.0 and pursuit_reversal_timer <= 0.0 and named_maneuver_timer <= 0.0:
 		ship.rotate_object_local(Vector3.RIGHT, pitch_input * PITCH_RATE * delta)
 		ship.rotate_object_local(Vector3.UP, yaw_input * YAW_RATE * delta)
 		ship.rotate_object_local(Vector3.FORWARD, (roll_input - yaw_input * 0.32) * ROLL_RATE * delta)
@@ -297,7 +309,7 @@ func _update_flight(delta: float) -> void:
 	var alignment_rate := 8.0 if brake_timer > 0.0 else VELOCITY_ALIGNMENT
 	var alignment := 1.0 - exp(-alignment_rate * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
-	if pursuit_reversal_timer <= 0.0:
+	if pursuit_reversal_timer <= 0.0 and named_maneuver_timer <= 0.0:
 		ship.global_position += velocity * delta + ship.global_basis.x * (dodge_lateral_speed + swoop_lateral_speed) * delta
 		ship.global_position += Vector3.UP * swoop_vertical_delta
 
@@ -376,6 +388,7 @@ func _build_hud() -> void:
 	_add_evasive_controls(root)
 	_add_swoop_controls(root)
 	_add_pursuit_reversal_control(root)
+	_add_aerobatics_menu(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
 	speed_upgrade_button = Button.new()
@@ -542,6 +555,142 @@ func _start_pursuit_reversal() -> void:
 	pursuit_reversal_start_forward = -ship.global_basis.z.normalized()
 	pursuit_reversal_start_up = ship.global_basis.y.normalized()
 	pursuit_reversal_timer = PURSUIT_REVERSAL_DURATION
+
+func _add_aerobatics_menu(parent: Control) -> void:
+	aerobatics_panel = VBoxContainer.new()
+	aerobatics_panel.name = "AerobaticsMenu"
+	aerobatics_panel.anchor_left = 1.0
+	aerobatics_panel.anchor_right = 1.0
+	aerobatics_panel.anchor_top = 0.0
+	aerobatics_panel.anchor_bottom = 0.0
+	aerobatics_panel.offset_left = -222.0
+	aerobatics_panel.offset_right = -18.0
+	aerobatics_panel.offset_top = 474.0
+	aerobatics_panel.offset_bottom = 530.0
+	parent.add_child(aerobatics_panel)
+	var toggle := _make_evasive_button("AEROBATICS  +")
+	toggle.custom_minimum_size = Vector2(204.0, 48.0)
+	toggle.pressed.connect(_toggle_aerobatics_menu)
+	aerobatics_panel.add_child(toggle)
+	var scroll := ScrollContainer.new()
+	scroll.name = "ManeuverScroll"
+	scroll.custom_minimum_size = Vector2(204.0, 260.0)
+	scroll.visible = false
+	aerobatics_panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 5)
+	scroll.add_child(list)
+	var maneuvers := ["SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "TAIL SLIDE", "REVERSE HALF-CUBAN", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD", "SNAP ROLL"]
+	for maneuver_name in maneuvers:
+		var button := _make_evasive_button(maneuver_name)
+		button.custom_minimum_size = Vector2(194.0, 42.0)
+		button.pressed.connect(_start_named_maneuver.bind(maneuver_name))
+		list.add_child(button)
+
+func _toggle_aerobatics_menu() -> void:
+	var scroll := aerobatics_panel.get_node_or_null("ManeuverScroll") as ScrollContainer
+	if scroll:
+		scroll.visible = not scroll.visible
+		(aerobatics_panel.get_child(0) as Button).text = "AEROBATICS  -" if scroll.visible else "AEROBATICS  +"
+
+func _start_named_maneuver(maneuver_name: String) -> void:
+	if named_maneuver_timer > 0.0 or pursuit_reversal_timer > 0.0 or swoop_timer > 0.0 or dodge_timer > 0.0 or barrel_roll_timer > 0.0:
+		return
+	named_maneuver = maneuver_name
+	named_maneuver_start_position = ship.global_position
+	named_maneuver_start_rotation = ship.quaternion
+	named_maneuver_start_forward = -ship.global_basis.z.normalized()
+	named_maneuver_start_up = ship.global_basis.y.normalized()
+	named_maneuver_start_right = ship.global_basis.x.normalized()
+	named_maneuver_duration = 1.25
+	if maneuver_name in ["LOOP", "KULBIT", "REVERSE HALF-CUBAN"]:
+		named_maneuver_duration = 1.65
+	elif maneuver_name in ["TAIL SLIDE", "HAMMERHEAD", "CHANDELLE", "WINGOVER"]:
+		named_maneuver_duration = 1.9
+	elif maneuver_name in ["SNAP ROLL", "HERBST", "COBRA"]:
+		named_maneuver_duration = 0.8
+	named_maneuver_timer = named_maneuver_duration
+
+func _update_named_maneuver(delta: float) -> void:
+	var next_timer := maxf(0.0, named_maneuver_timer - delta)
+	var t := 1.0 - next_timer / named_maneuver_duration
+	var smooth_t := t * t * (3.0 - 2.0 * t)
+	var side := 1.0
+	var vertical := 0.0
+	var roll := 0.0
+	var pitch := 0.0
+	var yaw := 0.0
+	var forward_offset := 0.0
+	match named_maneuver:
+		"SPLIT-S":
+			vertical = -24.0 * (1.0 - cos(PI * t)) * 0.5
+			pitch = -PI * t
+		"AILERON ROLL":
+			roll = TAU * t
+		"LOOP":
+			vertical = 18.0 * sin(TAU * t)
+			forward_offset = 18.0 * (1.0 - cos(TAU * t))
+			pitch = TAU * t
+		"SCISSORS":
+			side = 16.0 * sin(4.0 * PI * t)
+			yaw = 0.9 * sin(4.0 * PI * t)
+			roll = 0.42 * sin(4.0 * PI * t)
+		"HIGH YO-YO":
+			side = 13.0 * sin(PI * t)
+			vertical = 13.0 * sin(PI * t)
+			yaw = PI * 0.65 * smooth_t
+		"LOW YO-YO":
+			side = 15.0 * sin(PI * t)
+			vertical = -9.0 * sin(PI * t)
+			yaw = -PI * 0.65 * smooth_t
+		"CHANDELLE":
+			vertical = 22.0 * smooth_t
+			yaw = PI * 0.5 * smooth_t
+			roll = -0.45 * sin(PI * t)
+		"WINGOVER":
+			vertical = 19.0 * sin(PI * t)
+			yaw = PI * smooth_t
+			roll = 0.55 * sin(TAU * t)
+		"COBRA":
+			pitch = 1.35 * sin(PI * t)
+			forward_offset = -4.0 * sin(PI * t)
+		"HERBST":
+			pitch = PI * smooth_t
+			yaw = 0.45 * sin(PI * t)
+		"KULBIT":
+			pitch = TAU * t
+			vertical = 5.0 * sin(TAU * t)
+		"TAIL SLIDE":
+			forward_offset = -13.0 * sin(PI * t)
+			pitch = 0.7 * sin(PI * t)
+		"REVERSE HALF-CUBAN":
+			pitch = PI * 1.5 * t
+			roll = PI * smooth_t
+			vertical = 16.0 * sin(PI * t)
+		"VERTICAL ROLL":
+			pitch = -0.65 * sin(PI * t)
+			roll = TAU * t
+			vertical = 14.0 * sin(PI * t)
+		"FLAT SPIN":
+			yaw = TAU * t
+			roll = 0.28 * sin(TAU * t)
+			vertical = 2.0 * sin(TAU * t)
+		"HAMMERHEAD":
+			vertical = 22.0 * sin(PI * 0.5 * t)
+			pitch = PI * smooth_t
+		"SNAP ROLL":
+			roll = TAU * 1.25 * smooth_t
+			yaw = 0.35 * sin(TAU * t)
+	var offset := named_maneuver_start_forward * forward_offset + named_maneuver_start_up * vertical + named_maneuver_start_right * side
+	ship.global_position = named_maneuver_start_position + offset
+	var rotation_delta := Quaternion(Vector3.RIGHT, pitch) * Quaternion(Vector3.UP, yaw) * Quaternion(Vector3.FORWARD, roll)
+	ship.quaternion = named_maneuver_start_rotation * rotation_delta
+	named_maneuver_timer = next_timer
+	if named_maneuver_timer <= 0.0:
+		if named_maneuver == "AILERON ROLL" or named_maneuver == "LOOP" or named_maneuver == "KULBIT" or named_maneuver == "FLAT SPIN":
+			ship.quaternion = named_maneuver_start_rotation
+		named_maneuver = ""
 
 func _build_joystick(parent: Control) -> void
 	joystick_caption = _make_label("FLIGHT STICK", 15)
