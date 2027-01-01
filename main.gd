@@ -41,7 +41,10 @@ var throttle_label: Label
 var speed_upgrade_button: Button
 var speed_upgrade_stage: int = 0
 var evasive_controls: VBoxContainer
-var dodge_velocity: Vector3 = Vector3.ZERO
+const DODGE_DURATION: float = 0.82
+const DODGE_DISTANCE: float = 22.0
+var dodge_timer: float = 0.0
+var dodge_direction: float = 0.0
 var joystick_base: Panel
 var joystick_knob: Panel
 var joystick_caption: Label
@@ -178,6 +181,16 @@ func _update_flight(delta: float) -> void:
 	brake_timer = maxf(0.0, brake_timer - delta)
 	boost_timer = maxf(0.0, boost_timer - delta)
 
+	var dodge_lateral_speed := 0.0
+	if dodge_timer > 0.0:
+		var dodge_progress := 1.0 - dodge_timer / DODGE_DURATION
+		var dodge_envelope := sin(PI * dodge_progress)
+		dodge_lateral_speed = dodge_direction * DODGE_DISTANCE * PI / (2.0 * DODGE_DURATION) * dodge_envelope
+		# Bank and yaw into the maneuver, then smoothly unwind as the sweep ends.
+		ship.rotate_object_local(Vector3.UP, dodge_direction * 1.05 * dodge_envelope * delta)
+		ship.rotate_object_local(Vector3.FORWARD, -dodge_direction * 1.35 * dodge_envelope * delta)
+		dodge_timer = maxf(0.0, dodge_timer - delta)
+
 	if barrel_roll_timer > 0.0:
 		var roll_step := TAU * delta / BARREL_ROLL_DURATION
 		ship.rotate_object_local(Vector3.FORWARD, roll_step)
@@ -201,8 +214,7 @@ func _update_flight(delta: float) -> void:
 	var forward_velocity := -ship.global_basis.z * current_speed
 	var alignment := 1.0 - exp(-VELOCITY_ALIGNMENT * delta)
 	velocity = velocity.lerp(forward_velocity, alignment)
-	ship.global_position += (velocity + dodge_velocity) * delta
-	dodge_velocity = dodge_velocity.lerp(Vector3.ZERO, 1.0 - exp(-12.0 * delta))
+	ship.global_position += velocity * delta + ship.global_basis.x * dodge_lateral_speed * delta
 
 	var fuel_rate := 0.035 + throttle * 0.12
 	if boost_timer > 0.0:
@@ -367,7 +379,8 @@ func _toggle_evasive_controls() -> void:
 
 func _start_dodge(direction: float) -> void:
 	# A short lateral impulse; normal forward flight and throttle remain active.
-	dodge_velocity = ship.global_basis.x * direction * 42.0
+	dodge_direction = signf(direction)
+	dodge_timer = DODGE_DURATION
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 15)
