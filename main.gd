@@ -50,6 +50,12 @@ var area_strike_cooldown: float = 0.0
 var area_gesture_touch_index: int = -1
 var area_gesture_points: PackedVector2Array = PackedVector2Array()
 var line_blast_status_label: Label
+var mega_laser_status_label: Label
+var mega_pinch_touches: Dictionary = {}
+var mega_pinch_active: bool = false
+var mega_pinch_start_distance: float = 0.0
+var mega_pinch_target_screen: Vector2 = Vector2.ZERO
+var mega_laser_countdown: float = 0.0
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
@@ -222,6 +228,7 @@ func _process(delta: float) -> void:
 			_update_launch_animation(delta)
 		return
 	_update_area_strike_cooldown(delta)
+	_update_mega_laser_countdown(delta)
 	_update_flight(delta)
 	if _check_meteor_collisions():
 		return
@@ -826,6 +833,16 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	line_blast_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line_blast_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(line_blast_status_label)
+	mega_laser_status_label = _make_label("MEGA LASER  ·  PINCH TWO FINGERS INWARD", 11)
+	mega_laser_status_label.position = Vector2(-250.0, 68.0)
+	mega_laser_status_label.anchor_left = 0.5
+	mega_laser_status_label.anchor_right = 0.5
+	mega_laser_status_label.anchor_top = 0.0
+	mega_laser_status_label.anchor_bottom = 0.0
+	mega_laser_status_label.size = Vector2(500.0, 22.0)
+	mega_laser_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mega_laser_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(mega_laser_status_label)
 
 func _toggle_area_strike_mode() -> void:
 	if not launched or crashed or finished or area_strike_cooldown > 0.0:
@@ -838,6 +855,51 @@ func _toggle_area_strike_mode() -> void:
 	if is_instance_valid(area_gesture_overlay):
 		area_gesture_overlay.visible = area_strike_armed
 		area_gesture_overlay.queue_redraw()
+
+func _get_current_pinch_distance() -> float:
+	if mega_pinch_touches.size() < 2:
+		return 0.0
+	var pinch_ids := mega_pinch_touches.keys()
+	return (mega_pinch_touches[pinch_ids[0]] as Vector2).distance_to(mega_pinch_touches[pinch_ids[1]] as Vector2)
+
+func _update_mega_laser_countdown(delta: float) -> void:
+	if mega_laser_countdown <= 0.0:
+		return
+	mega_laser_countdown = maxf(0.0, mega_laser_countdown - delta)
+	if is_instance_valid(mega_laser_status_label):
+		mega_laser_status_label.text = "MEGA LASER  ·  FIRING IN %.1f" % mega_laser_countdown
+	if mega_laser_countdown <= 0.0:
+		_fire_mega_laser()
+
+func _fire_mega_laser() -> void:
+	if not is_instance_valid(camera):
+		return
+	var ray_origin := camera.project_ray_origin(mega_pinch_target_screen)
+	var ray_direction := camera.project_ray_normal(mega_pinch_target_screen).normalized()
+	var targets: Array[Node3D] = []
+	for object_index in range(300, environment_objects.size()):
+		var meteor := environment_objects[object_index]
+		if not is_instance_valid(meteor) or not meteor.visible:
+			continue
+		var to_meteor := meteor.global_position - ray_origin
+		var along_ray := to_meteor.dot(ray_direction)
+		if along_ray <= 0.0:
+			continue
+		var closest_point := ray_origin + ray_direction * along_ray
+		var meteor_mesh := meteor.mesh as SphereMesh
+		var meteor_radius := meteor_mesh.radius if meteor_mesh != null else 3.0
+		if meteor.global_position.distance_to(closest_point) <= meteor_radius + 13.0:
+			targets.append(meteor)
+	for meteor in targets:
+		if active_target == meteor:
+			active_target = null
+		meteor_health.erase(meteor.get_instance_id())
+		_destroy_meteor(meteor)
+	if is_instance_valid(area_gesture_overlay):
+		var viewport_center := get_viewport().get_visible_rect().size * 0.5
+		area_gesture_overlay.show_blast(PackedVector2Array([viewport_center, mega_pinch_target_screen]))
+	if is_instance_valid(mega_laser_status_label):
+		mega_laser_status_label.text = "MEGA LASER  ·  %d METEORS DESTROYED" % targets.size()
 
 func _complete_line_blast() -> void:
 	if area_gesture_points.size() < 2:
@@ -1880,15 +1942,49 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and area_gesture_touch_index < 0:
-			area_gesture_touch_index = touch.index
+		if touch.pressed:
+			mega_pinch_touches[touch.index] = touch.position
+			if mega_pinch_touches.size() >= 2:
+				if not mega_pinch_active:
+					var pinch_ids := mega_pinch_touches.keys()
+					mega_pinch_start_distance = (mega_pinch_touches[pinch_ids[0]] as Vector2).distance_to(mega_pinch_touches[pinch_ids[1]] as Vector2)
+					mega_pinch_active = true
+					area_gesture_touch_index = -1
+					area_gesture_points = PackedVector2Array()
+					if is_instance_valid(area_gesture_overlay):
+						area_gesture_overlay.points = PackedVector2Array()
+						area_gesture_overlay.drawing = false
+						area_gesture_overlay.queue_redraw()
+				get_viewport().set_input_as_handled()
+				return
+			if area_gesture_touch_index < 0:
+				area_gesture_touch_index = touch.index
 			area_gesture_points = PackedVector2Array([touch.position])
 			if is_instance_valid(area_gesture_overlay):
 				area_gesture_overlay.points = area_gesture_points
 				area_gesture_overlay.drawing = true
 				area_gesture_overlay.queue_redraw()
 			get_viewport().set_input_as_handled()
+		elif not touch.pressed and mega_pinch_active:
+			if mega_pinch_touches.has(touch.index):
+				mega_pinch_touches.erase(touch.index)
+			if mega_pinch_touches.size() >= 2:
+				var remaining_ids := mega_pinch_touches.keys()
+				mega_pinch_target_screen = ((mega_pinch_touches[remaining_ids[0]] as Vector2) + (mega_pinch_touches[remaining_ids[1]] as Vector2)) * 0.5
+			elif mega_pinch_touches.size() == 1:
+				var remaining_id = mega_pinch_touches.keys()[0]
+				mega_pinch_target_screen = mega_pinch_touches[remaining_id]
+			var pinch_valid := mega_pinch_start_distance - _get_current_pinch_distance() >= 45.0
+			mega_pinch_active = false
+			mega_pinch_touches.clear()
+			if pinch_valid and mega_laser_countdown <= 0.0:
+				mega_laser_countdown = 5.0
+				if is_instance_valid(mega_laser_status_label):
+					mega_laser_status_label.text = "MEGA LASER  ·  CHARGING 5.0"
+			get_viewport().set_input_as_handled()
+			return
 		elif not touch.pressed and touch.index == area_gesture_touch_index:
+			mega_pinch_touches.erase(touch.index)
 			area_gesture_points.append(touch.position)
 			var gesture_distance := 0.0
 			for point_index in range(1, area_gesture_points.size()):
@@ -1913,6 +2009,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
+		if mega_pinch_active and mega_pinch_touches.has(drag.index):
+			mega_pinch_touches[drag.index] = drag.position
+			var pinch_ids := mega_pinch_touches.keys()
+			mega_pinch_target_screen = ((mega_pinch_touches[pinch_ids[0]] as Vector2) + (mega_pinch_touches[pinch_ids[1]] as Vector2)) * 0.5
+			get_viewport().set_input_as_handled()
+			return
 		if drag.index == area_gesture_touch_index:
 			if area_gesture_points.is_empty() or area_gesture_points[area_gesture_points.size() - 1].distance_to(drag.position) >= 5.0:
 				area_gesture_points.append(drag.position)
