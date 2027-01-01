@@ -121,7 +121,7 @@ var joystick_knob: Panel
 var joystick_caption: Label
 
 class TargetingReticle extends Control:
-	var reticle_radius: float = 158.0
+	var reticle_radius: float = 237.0
 	var is_locked: bool = false
 	func _draw() -> void:
 		var tint := Color(0.18, 0.92, 1.0, 0.88) if not is_locked else Color(1.0, 0.62, 0.18, 0.98)
@@ -756,8 +756,8 @@ func _build_weapon_display() -> void:
 func _build_targeting_reticle(parent: Control) -> void:
 	target_reticle = TargetingReticle.new()
 	target_reticle.name = "NoseGunTargetingEnvelope"
-	target_reticle.size = Vector2(340.0, 340.0)
-	target_reticle.position = Vector2(-170.0, -170.0)
+	target_reticle.size = Vector2(498.0, 498.0)
+	target_reticle.position = Vector2(-249.0, -249.0)
 	target_reticle.anchor_left = 0.5
 	target_reticle.anchor_right = 0.5
 	target_reticle.anchor_top = 0.5
@@ -772,8 +772,8 @@ func _build_targeting_reticle(parent: Control) -> void:
 	weapon_status_label.anchor_bottom = 0.5
 	weapon_status_label.offset_left = -210.0
 	weapon_status_label.offset_right = 210.0
-	weapon_status_label.offset_top = 178.0
-	weapon_status_label.offset_bottom = 202.0
+	weapon_status_label.offset_top = 257.0
+	weapon_status_label.offset_bottom = 281.0
 	weapon_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(weapon_status_label)
 
@@ -832,7 +832,7 @@ func _select_target_at_screen_position(screen_position: Vector2) -> void:
 		if distance <= 0.1 or forward.dot(to_meteor / distance) < cos(deg_to_rad(18.0)):
 			continue
 		var projected := camera.unproject_position(meteor.global_position)
-		if not camera.is_position_behind(meteor.global_position) and projected.distance_to(viewport_center) <= 158.0:
+		if not camera.is_position_behind(meteor.global_position) and projected.distance_to(viewport_center) <= 237.0:
 			var meteor_mesh := meteor.mesh as SphereMesh
 			var hit_radius := clampf((meteor_mesh.radius if meteor_mesh != null else 3.0) * 7.0, 20.0, 42.0)
 			var tap_distance := projected.distance_to(screen_position)
@@ -866,7 +866,7 @@ func _update_weapon(delta: float) -> void:
 	var forward := -ship.global_basis.z.normalized()
 	var inside_forward_arc := distance > 0.1 and forward.dot(to_target.normalized()) >= cos(deg_to_rad(18.0))
 	var projected := camera.unproject_position(active_target.global_position)
-	var inside_screen_envelope := not camera.is_position_behind(active_target.global_position) and projected.distance_to(get_viewport().get_visible_rect().size * 0.5) <= 158.0
+	var inside_screen_envelope := not camera.is_position_behind(active_target.global_position) and projected.distance_to(get_viewport().get_visible_rect().size * 0.5) <= 237.0
 	var target_id := active_target.get_instance_id()
 	var health := float(meteor_health.get(target_id, 100.0))
 	if not inside_forward_arc or not inside_screen_envelope:
