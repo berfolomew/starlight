@@ -204,7 +204,7 @@ func _update_flight(delta: float) -> void:
 
 func _get_steering_input() -> Vector2:
 	if steering_touch_index >= 0:
-		return -touch_steering # Match the inverted keyboard pitch and yaw axes.
+		return Vector2(-touch_steering.x, touch_steering.y) # Inverted turn; normal pitch.
 	var x := 0.0
 	var y := 0.0
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -215,7 +215,7 @@ func _get_steering_input() -> Vector2:
 		y += 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		y -= 1.0
-	return -Vector2(x, y).limit_length() # Inverted pitch and yaw for keyboard and touchscreen controls.
+	return Vector2(-x, y).limit_length() # Inverted turn; normal pitch.
 
 func _update_environment() -> void:
 	for object in environment_objects:
