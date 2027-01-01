@@ -19,6 +19,9 @@ const ROLL_RATE: float = 1.8
 const MAX_FUEL: float = 100.0
 const TUNNEL_HALF_WIDTH: float = 118.0
 const TUNNEL_HALF_HEIGHT: float = 72.0
+const TUNNEL_LENGTH: float = 3300.0
+const METEOR_COUNT: int = 480
+const FINISH_DISTANCE: float = 3300.0
 const MIN_FORWARD_ALIGNMENT: float = 0.28
 const AUTO_LEVEL_RATE: float = 3.2
 const MAX_LATERAL_SPEED: float = 46.0
@@ -33,7 +36,10 @@ var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
 var crashed: bool = false
+var finished: bool = false
 var crash_overlay: Control
+var win_overlay: Control
+var finish_gate: Node3D
 var minimap_viewport: SubViewport
 var minimap_camera_rig: Node3D
 var minimap_markers: Array[MeshInstance3D] = []
@@ -142,10 +148,12 @@ func _ready() -> void:
 	_update_hud()
 
 func _process(delta: float) -> void:
-	if crashed:
+	if crashed or finished:
 		return
 	_update_flight(delta)
 	if _check_meteor_collisions():
+		return
+	if _check_finish_line():
 		return
 	_update_environment()
 	_update_minimap()
@@ -174,10 +182,11 @@ func _setup_environment() -> void:
 	sun.rotation_degrees = Vector3(-35.0, -25.0, 0.0)
 	sun.light_energy = 1.5
 	add_child(sun)
+	_build_finish_gate()
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 45821
-	for i in range(540):
+	for i in range(300 + METEOR_COUNT):
 		var object := MeshInstance3D.new()
 		if i < 300:
 			var star_mesh := SphereMesh.new()
@@ -202,10 +211,37 @@ func _setup_environment() -> void:
 			object.position = Vector3(rng.randf_range(-360.0, 360.0), rng.randf_range(-220.0, 220.0), rng.randf_range(-2200.0, 100.0))
 		else:
 			# Every meteor begins inside the forward-flight tunnel.
-			object.position = Vector3(rng.randf_range(-TUNNEL_HALF_WIDTH + 8.0, TUNNEL_HALF_WIDTH - 8.0), rng.randf_range(-TUNNEL_HALF_HEIGHT + 8.0, TUNNEL_HALF_HEIGHT - 8.0), rng.randf_range(-1650.0, -250.0))
+			# Staggered obstacle bands make the doubled tunnel a demanding gauntlet.
+			var meteor_number := i - 300
+			var band := meteor_number / 24
+			var meteor_z := -300.0 - float(band) * 150.0 - rng.randf_range(0.0, 65.0)
+			var meteor_x := rng.randf_range(-TUNNEL_HALF_WIDTH + 7.0, TUNNEL_HALF_WIDTH - 7.0)
+			var meteor_y := rng.randf_range(-TUNNEL_HALF_HEIGHT + 6.0, TUNNEL_HALF_HEIGHT - 6.0)
+			object.position = Vector3(meteor_x, meteor_y, meteor_z)
 		object.rotation = Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
 		add_child(object)
 		environment_objects.append(object)
+
+func _build_finish_gate() -> void:
+	finish_gate = Node3D.new()
+	finish_gate.name = "FinishGate"
+	finish_gate.position = Vector3(0.0, 0.0, -FINISH_DISTANCE)
+	add_child(finish_gate)
+	for ring_index in range(2):
+		var ring := MeshInstance3D.new()
+		var ring_mesh := TorusMesh.new()
+		ring_mesh.inner_radius = 66.0
+		ring_mesh.outer_radius = 70.0
+		ring.mesh = ring_mesh
+		ring.rotation.x = PI * 0.5
+		ring.position.z = -float(ring_index) * 12.0
+		var ring_material := StandardMaterial3D.new()
+		ring_material.albedo_color = Color(1.0, 0.72, 0.18)
+		ring_material.emission_enabled = true
+		ring_material.emission = Color(1.0, 0.48, 0.06) * 2.4
+		ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring.material_override = ring_material
+		finish_gate.add_child(ring)
 
 func _build_ship() -> void:
 	ship = Node3D.new()
@@ -434,9 +470,14 @@ func _update_environment() -> void:
 			if relative.z > 85.0:
 				object.global_position = Vector3(randf_range(-360.0, 360.0), randf_range(-220.0, 220.0), ship.global_position.z - randf_range(800.0, 2200.0))
 			continue
-		var outside_bounds := absf(relative.x) > TUNNEL_HALF_WIDTH or absf(relative.y) > TUNNEL_HALF_HEIGHT or relative.z > 85.0 or relative.z < -1750.0
+		var outside_bounds := absf(relative.x) > TUNNEL_HALF_WIDTH or absf(relative.y) > TUNNEL_HALF_HEIGHT or relative.z > 85.0 or relative.z < -(TUNNEL_LENGTH + 150.0)
 		if outside_bounds:
-			object.global_position = ship.global_position + Vector3(randf_range(-TUNNEL_HALF_WIDTH + 8.0, TUNNEL_HALF_WIDTH - 8.0), randf_range(-TUNNEL_HALF_HEIGHT + 8.0, TUNNEL_HALF_HEIGHT - 8.0), -randf_range(250.0, 1650.0))
+			var meteor_number := object_index - 300
+			var band := meteor_number / 24
+			var spawn_z := -randf_range(250.0, TUNNEL_LENGTH - 50.0)
+			if meteor_number % 3 == 0:
+				spawn_z = -300.0 - float(band) * 150.0 - randf_range(0.0, 65.0)
+			object.global_position = ship.global_position + Vector3(randf_range(-TUNNEL_HALF_WIDTH + 7.0, TUNNEL_HALF_WIDTH - 7.0), randf_range(-TUNNEL_HALF_HEIGHT + 6.0, TUNNEL_HALF_HEIGHT - 6.0), spawn_z)
 
 func _update_camera(delta: float) -> void:
 	# Chase the ship's position and heading, but derive camera-up from world-up.
@@ -505,6 +546,29 @@ func _build_hud() -> void:
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
 	_build_crash_overlay(root)
+	_build_win_overlay(root)
+
+func _build_win_overlay(parent: Control) -> void:
+	win_overlay = Control.new()
+	win_overlay.name = "WinOverlay"
+	win_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	win_overlay.visible = false
+	win_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(win_overlay)
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.015, 0.035, 0.07, 0.90)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	win_overlay.add_child(backdrop)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	win_overlay.add_child(center)
+	var title := Label.new()
+	title.text = "YOU WIN"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
+	center.add_child(title)
 
 func _build_crash_overlay(parent: Control) -> void:
 	crash_overlay = Control.new()
@@ -546,17 +610,38 @@ func _build_crash_overlay(parent: Control) -> void:
 	content.add_child(retry)
 
 func _check_meteor_collisions() -> bool:
-	if crashed or not is_instance_valid(ship):
+	if crashed or finished or not is_instance_valid(ship):
 		return crashed
 	for object_index in range(300, environment_objects.size()):
 		var meteor := environment_objects[object_index]
 		if not is_instance_valid(meteor):
 			continue
 		# A forgiving spherical collision envelope around the ship and each meteor.
-		if meteor.global_position.distance_to(ship.global_position) <= 6.0:
+		var meteor_mesh := meteor.mesh as SphereMesh
+		var meteor_radius := meteor_mesh.radius if meteor_mesh != null else 3.0
+		if meteor.global_position.distance_to(ship.global_position) <= 4.5 + meteor_radius:
 			_trigger_crash()
 			return true
 	return false
+
+func _check_finish_line() -> bool:
+	if finished or not is_instance_valid(ship):
+		return finished
+	if ship.global_position.z <= -FINISH_DISTANCE:
+		_trigger_win()
+		return true
+	return false
+
+func _trigger_win() -> void:
+	finished = true
+	boost_timer = 0.0
+	brake_timer = 0.0
+	for flame in boost_flames:
+		flame.visible = false
+	for flame in brake_flames:
+		flame.visible = false
+	if is_instance_valid(win_overlay):
+		win_overlay.visible = true
 
 func _trigger_crash() -> void:
 	crashed = true
@@ -797,7 +882,7 @@ func _build_minimap() -> void:
 	ship_marker_material.emission = Color(0.05, 0.55, 0.9)
 	ship_marker.material_override = ship_marker_material
 	map_world.add_child(ship_marker)
-	for i in range(240):
+	for i in range(METEOR_COUNT):
 		var marker := MeshInstance3D.new()
 		var marker_mesh := SphereMesh.new()
 		marker_mesh.radius = 2.5
