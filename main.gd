@@ -69,6 +69,7 @@ var finished: bool = false
 var campaign_stage: int = 0
 var spawned_boss_stages: Dictionary = {}
 var campaign_status_label: Label
+var campaign_gates: Array[Dictionary] = []
 var launched: bool = false
 var launch_timer: float = 0.0
 var launch_start_position: Vector3 = Vector3.ZERO
@@ -239,7 +240,7 @@ func _process(delta: float) -> void:
 	_update_area_strike_cooldown(delta)
 	_update_mega_laser_countdown(delta)
 	_update_flight(delta)
-	if _check_meteor_collisions():
+	if _check_meteor_collisions() or _check_campaign_gate_collisions():
 		return
 	if _check_finish_line():
 		return
@@ -444,6 +445,7 @@ func _build_campaign_gates() -> void:
 				material.emission = Color(0.03, 0.28, 0.62) * 1.8
 				gate.add_child(beam)
 			add_child(gate)
+			campaign_gates.append({"node": gate, "width": opening_width, "height": opening_height})
 
 func _spawn_campaign_boss(stage_index: int) -> void:
 	var boss := Node3D.new()
@@ -1069,11 +1071,18 @@ func _fire_mega_laser() -> void:
 		var meteor_radius := meteor_mesh.radius if meteor_mesh != null else 3.0
 		if meteor.global_position.distance_to(closest_point) <= meteor_radius + 13.0:
 			targets.append(meteor)
+	for enemy_data in enemy_ships:
+		var enemy: Node3D = enemy_data["node"]
+		if not is_instance_valid(enemy) or not enemy.visible:
+			continue
+		var to_enemy := enemy.global_position - ray_origin
+		var along_enemy := to_enemy.dot(ray_direction)
+		if along_enemy > 0.0 and enemy.global_position.distance_to(ray_origin + ray_direction * along_enemy) <= 24.0:
+			targets.append(enemy)
 	for meteor in targets:
 		if active_target == meteor:
 			active_target = null
-		meteor_health.erase(meteor.get_instance_id())
-		_destroy_meteor(meteor)
+		_destroy_combat_target(meteor)
 	if is_instance_valid(area_gesture_overlay):
 		var viewport_center := get_viewport().get_visible_rect().size * 0.5
 		area_gesture_overlay.show_blast(PackedVector2Array([viewport_center, mega_pinch_target_screen]))
@@ -1109,11 +1118,24 @@ func _complete_line_blast() -> void:
 			closest_distance = minf(closest_distance, projected.distance_to(nearest_point))
 		if closest_distance <= 27.0:
 			targets.append(meteor)
+	for enemy_data in enemy_ships:
+		var enemy: Node3D = enemy_data["node"]
+		if not is_instance_valid(enemy) or not enemy.visible or camera.is_position_behind(enemy.global_position):
+			continue
+		var projected_enemy := camera.unproject_position(enemy.global_position)
+		var nearest := INF
+		for point_index in range(1, area_gesture_points.size()):
+			var segment := area_gesture_points[point_index] - area_gesture_points[point_index - 1]
+			var along := 0.0
+			if segment.length_squared() > 0.001:
+				along = clampf((projected_enemy - area_gesture_points[point_index - 1]).dot(segment) / segment.length_squared(), 0.0, 1.0)
+			nearest = minf(nearest, projected_enemy.distance_to(area_gesture_points[point_index - 1] + segment * along))
+		if nearest <= 36.0:
+			targets.append(enemy)
 	for meteor in targets:
 		if active_target == meteor:
 			active_target = null
-		meteor_health.erase(meteor.get_instance_id())
-		_destroy_meteor(meteor)
+		_destroy_combat_target(meteor)
 	if is_instance_valid(line_blast_status_label):
 		line_blast_status_label.text = "LINE BLAST  ·  %d METEORS HIT" % targets.size()
 
@@ -1147,6 +1169,11 @@ func _complete_area_strike() -> void:
 		var projected := camera.unproject_position(meteor.global_position)
 		if projected.distance_to(center) <= radius:
 			targets.append(meteor)
+	for enemy_data in enemy_ships:
+		var enemy: Node3D = enemy_data["node"]
+		if is_instance_valid(enemy) and enemy.visible and not camera.is_position_behind(enemy.global_position):
+			if camera.unproject_position(enemy.global_position).distance_to(center) <= radius:
+				targets.append(enemy)
 	for meteor in targets:
 		_launch_area_missile(meteor)
 	area_strike_cooldown = AREA_STRIKE_COOLDOWN
@@ -1182,8 +1209,7 @@ func _area_missile_impact(meteor: Node3D, missile: Node3D) -> void:
 	if is_instance_valid(meteor) and meteor.visible:
 		if active_target == meteor:
 			active_target = null
-		meteor_health.erase(meteor.get_instance_id())
-		_destroy_meteor(meteor)
+		_destroy_combat_target(meteor)
 
 func _build_targeting_reticle(parent: Control) -> void:
 	target_reticle = TargetingReticle.new()
@@ -1272,6 +1298,19 @@ func _select_target_at_screen_position(screen_position: Vector2) -> void:
 			if tap_distance <= hit_radius and tap_distance < best_distance:
 				best_distance = tap_distance
 				best_target = meteor
+	for enemy_data in enemy_ships:
+		var enemy: Node3D = enemy_data["node"]
+		if not is_instance_valid(enemy) or not enemy.visible:
+			continue
+		var enemy_position := enemy.global_position
+		if camera.is_position_behind(enemy_position):
+			continue
+		var projected_enemy := camera.unproject_position(enemy_position)
+		var enemy_hit_radius := 82.0 if bool(enemy_data.get("boss", false)) else 48.0
+		var enemy_distance := projected_enemy.distance_to(screen_position)
+		if projected_enemy.distance_to(viewport_center) <= 237.0 and enemy_distance <= enemy_hit_radius and enemy_distance < best_distance:
+			best_distance = enemy_distance
+			best_target = enemy
 	active_target = best_target
 	if is_instance_valid(target_reticle):
 		target_reticle.is_locked = is_instance_valid(active_target)
@@ -1301,7 +1340,7 @@ func _update_weapon(delta: float) -> void:
 	var projected := camera.unproject_position(active_target.global_position)
 	var inside_screen_envelope := not camera.is_position_behind(active_target.global_position) and projected.distance_to(get_viewport().get_visible_rect().size * 0.5) <= 237.0
 	var target_id := active_target.get_instance_id()
-	var health := float(meteor_health.get(target_id, 100.0))
+	var health := float(meteor_health.get(target_id, _get_combat_target_max_health(active_target)))
 	if not inside_forward_arc or not inside_screen_envelope:
 		if is_instance_valid(weapon_beam):
 			weapon_beam.visible = false
@@ -1322,7 +1361,7 @@ func _update_weapon(delta: float) -> void:
 		weapon_status_label.text = "FIRING  ·  TARGET HULL %d%%" % int(ceil(health))
 	if health <= 0.0:
 		meteor_health.erase(target_id)
-		_destroy_meteor(active_target)
+		_destroy_combat_target(active_target)
 		active_target = null
 		if is_instance_valid(weapon_beam):
 			weapon_beam.visible = false
@@ -1331,6 +1370,24 @@ func _update_weapon(delta: float) -> void:
 			target_reticle.queue_redraw()
 		if is_instance_valid(weapon_status_label):
 			weapon_status_label.text = "TARGET DESTROYED  ·  TAP ANOTHER METEOR"
+
+func _get_combat_target_max_health(target: Node3D) -> float:
+	for enemy_data in enemy_ships:
+		if enemy_data["node"] == target:
+			return float(enemy_data.get("health", 100.0))
+	return 100.0
+
+func _destroy_combat_target(target: Node3D) -> void:
+	if not is_instance_valid(target):
+		return
+	for enemy_data in enemy_ships:
+		if enemy_data["node"] == target:
+			target.visible = false
+			meteor_health.erase(target.get_instance_id())
+			if bool(enemy_data.get("boss", false)) and is_instance_valid(campaign_status_label):
+				campaign_status_label.text = "BOSS DEFEATED  ·  SECTOR CLEARED"
+			return
+	_destroy_meteor(target)
 
 func _destroy_meteor(meteor: Node3D) -> void:
 	if not is_instance_valid(meteor):
@@ -1387,6 +1444,19 @@ func _check_meteor_collisions() -> bool:
 		if meteor.global_position.distance_to(ship.global_position) <= 4.5 + meteor_radius:
 			_trigger_crash()
 			return true
+	return false
+
+
+func _check_campaign_gate_collisions() -> bool:
+	for gate_data in campaign_gates:
+		var gate: Node3D = gate_data["node"]
+		if not is_instance_valid(gate) or not gate.visible:
+			continue
+		var relative := ship.global_position - gate.global_position
+		if absf(relative.z) <= 5.5:
+			if absf(relative.x) > float(gate_data["width"]) * 0.5 - 2.0 or absf(relative.y) > float(gate_data["height"]) * 0.5 - 2.0:
+				_trigger_crash()
+				return true
 	return false
 
 func _check_finish_line() -> bool:
