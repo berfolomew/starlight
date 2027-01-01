@@ -22,7 +22,9 @@ const TUNNEL_HALF_WIDTH: float = 118.0
 const TUNNEL_HALF_HEIGHT: float = 72.0
 const TUNNEL_LENGTH: float = 3300.0
 const METEOR_COUNT: int = 480
-const FINISH_DISTANCE: float = 3300.0
+const STAGE_LENGTH: float = 3300.0
+const CAMPAIGN_STAGE_COUNT: int = 8
+const FINISH_DISTANCE: float = STAGE_LENGTH * float(CAMPAIGN_STAGE_COUNT)
 const MIN_FORWARD_ALIGNMENT: float = 0.28
 const AUTO_LEVEL_RATE: float = 3.2
 const MAX_LATERAL_SPEED: float = 46.0
@@ -64,6 +66,9 @@ var enemy_projectiles: Array[Dictionary] = []
 var enemy_rng := RandomNumberGenerator.new()
 var crashed: bool = false
 var finished: bool = false
+var campaign_stage: int = 0
+var spawned_boss_stages: Dictionary = {}
+var campaign_status_label: Label
 var launched: bool = false
 var launch_timer: float = 0.0
 var launch_start_position: Vector3 = Vector3.ZERO
@@ -230,6 +235,7 @@ func _process(delta: float) -> void:
 		if launch_timer > 0.0:
 			_update_launch_animation(delta)
 		return
+	_update_campaign_progress()
 	_update_area_strike_cooldown(delta)
 	_update_mega_laser_countdown(delta)
 	_update_flight(delta)
@@ -271,6 +277,7 @@ func _setup_environment() -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 45821
+	_build_campaign_gates()
 	for i in range(300 + METEOR_COUNT):
 		var object := MeshInstance3D.new()
 		if i < 300:
@@ -399,6 +406,71 @@ func _update_enemy_projectiles(delta: float) -> void:
 	for projectile_index in range(enemy_projectiles.size() - 1, -1, -1):
 		if not is_instance_valid(enemy_projectiles[projectile_index]["node"]):
 			enemy_projectiles.remove_at(projectile_index)
+
+
+func _update_campaign_progress() -> void:
+	var distance := maxf(0.0, -ship.global_position.z)
+	var next_stage := clampi(int(distance / STAGE_LENGTH), 0, CAMPAIGN_STAGE_COUNT - 1)
+	var stage_names := ["OUTER REACH", "SHATTERED BELT", "NEBULA RUN", "GRAVITY WELLS", "FRACTURE CORRIDOR", "WARFRONT", "DARK SECTOR", "CORE ASSAULT"]
+	if next_stage > campaign_stage:
+		campaign_stage = next_stage
+		if is_instance_valid(campaign_status_label):
+			campaign_status_label.text = "STAGE %d / %d  ·  %s" % [campaign_stage + 1, CAMPAIGN_STAGE_COUNT, stage_names[campaign_stage]]
+		if campaign_stage >= 1 and not spawned_boss_stages.has(campaign_stage):
+			spawned_boss_stages[campaign_stage] = true
+			_spawn_campaign_boss(campaign_stage)
+	if is_instance_valid(campaign_status_label):
+		campaign_status_label.tooltip_text = "CAMPAIGN PROGRESS %d%%" % int((distance / FINISH_DISTANCE) * 100.0)
+
+func _build_campaign_gates() -> void:
+	for stage_index in range(CAMPAIGN_STAGE_COUNT):
+		for gate_index in range(3):
+			var gate := Node3D.new()
+			gate.name = "Stage%dNarrowGate%d" % [stage_index + 1, gate_index + 1]
+			gate.position = Vector3(0.0, 0.0, -float(stage_index) * STAGE_LENGTH - 720.0 - float(gate_index) * 760.0)
+			var opening_width := maxf(25.0, 78.0 - float(stage_index) * 6.5)
+			var opening_height := maxf(17.0, 48.0 - float(stage_index) * 4.0)
+			var gate_color := Color(0.08, 0.38, 0.62)
+			var parts := [
+				[Vector3(-(opening_width + TUNNEL_HALF_WIDTH) * 0.5, 0.0, 0.0), Vector3(TUNNEL_HALF_WIDTH - opening_width, TUNNEL_HALF_HEIGHT * 2.0, 5.0)],
+				[Vector3((opening_width + TUNNEL_HALF_WIDTH) * 0.5, 0.0, 0.0), Vector3(TUNNEL_HALF_WIDTH - opening_width, TUNNEL_HALF_HEIGHT * 2.0, 5.0)],
+				[Vector3(0.0, (opening_height + TUNNEL_HALF_HEIGHT) * 0.5, 0.0), Vector3(opening_width, TUNNEL_HALF_HEIGHT - opening_height, 5.0)],
+				[Vector3(0.0, -(opening_height + TUNNEL_HALF_HEIGHT) * 0.5, 0.0), Vector3(opening_width, TUNNEL_HALF_HEIGHT - opening_height, 5.0)]
+			]
+			for part in parts:
+				var beam := _make_box(part[0], part[1], gate_color)
+				var material := beam.material_override as StandardMaterial3D
+				material.emission_enabled = true
+				material.emission = Color(0.03, 0.28, 0.62) * 1.8
+				gate.add_child(beam)
+			add_child(gate)
+
+func _spawn_campaign_boss(stage_index: int) -> void:
+	var boss := Node3D.new()
+	boss.name = "CampaignBossStage%d" % (stage_index + 1)
+	var boss_color := Color(0.68, 0.16, 0.92) if stage_index % 2 == 1 else Color(0.95, 0.22, 0.16)
+	boss.add_child(_make_box(Vector3.ZERO, Vector3(15.0, 5.0, 19.0), boss_color))
+	for side in [-1.0, 1.0]:
+		boss.add_child(_make_box(Vector3(side * 13.0, 0.0, 2.0), Vector3(13.0, 1.1, 8.0), boss_color.darkened(0.25)))
+		boss.add_child(_make_box(Vector3(side * 7.0, -0.2, -10.0), Vector3(2.0, 2.0, 5.0), Color(0.95, 0.65, 0.15)))
+	var core := MeshInstance3D.new()
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 3.2
+	core_mesh.height = 6.4
+	core.mesh = core_mesh
+	core.position = Vector3(0.0, 0.0, -10.5)
+	var core_material := StandardMaterial3D.new()
+	core_material.albedo_color = Color(0.15, 0.9, 1.0)
+	core_material.emission_enabled = true
+	core_material.emission = Color(0.05, 0.65, 1.0) * 3.0
+	core.material_override = core_material
+	boss.add_child(core)
+	add_child(boss)
+	boss.global_position = ship.global_position + Vector3(0.0, 0.0, -150.0)
+	boss.look_at(ship.global_position, Vector3.UP)
+	enemy_ships.append({"node": boss, "type": 2, "offset": Vector3.ZERO, "fire_timer": 1.5, "interval": maxf(2.8, 5.8 - float(stage_index) * 0.25), "standoff": 150.0, "health": 1000.0, "boss": true, "stage": stage_index})
+	if is_instance_valid(campaign_status_label):
+		campaign_status_label.text = "BOSS INCOMING  ·  SECTOR %d" % (stage_index + 1)
 
 func _build_finish_gate() -> void:
 	finish_gate = Node3D.new()
@@ -743,6 +815,15 @@ func _build_hud() -> void:
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
 	_build_area_gesture_overlay(root)
+	campaign_status_label = _make_label("STAGE 1 / 8  ·  OUTER REACH", 14)
+	campaign_status_label.position = Vector2(-220.0, 94.0)
+	campaign_status_label.anchor_left = 0.5
+	campaign_status_label.anchor_right = 0.5
+	campaign_status_label.anchor_top = 0.0
+	campaign_status_label.anchor_bottom = 0.0
+	campaign_status_label.size = Vector2(440.0, 24.0)
+	campaign_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(campaign_status_label)
 	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
 	_build_win_overlay(root)
