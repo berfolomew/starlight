@@ -387,7 +387,8 @@ func _update_enemy_projectiles(delta: float) -> void:
 		var bolt: Node3D = projectile_data["node"]
 		if not is_instance_valid(bolt):
 			continue
-		bolt.global_position += (projectile_data["velocity"] as Vector3) * delta
+		var projectile_velocity: Vector3 = projectile_data["velocity"]
+		bolt.global_position += projectile_velocity * delta
 		projectile_data["lifetime"] = float(projectile_data["lifetime"]) - delta
 		if bolt.global_position.distance_to(ship.global_position) <= 5.2:
 			_trigger_crash()
@@ -395,7 +396,9 @@ func _update_enemy_projectiles(delta: float) -> void:
 		if float(projectile_data["lifetime"]) <= 0.0 or bolt.global_position.distance_to(ship.global_position) > 420.0:
 			bolt.queue_free()
 			projectile_data["node"] = null
-	enemy_projectiles = enemy_projectiles.filter(func(item: Dictionary) -> bool: return is_instance_valid(item["node"]))
+	for projectile_index in range(enemy_projectiles.size() - 1, -1, -1):
+		if not is_instance_valid(enemy_projectiles[projectile_index]["node"]):
+			enemy_projectiles.remove_at(projectile_index)
 
 func _build_finish_gate() -> void:
 	finish_gate = Node3D.new()
