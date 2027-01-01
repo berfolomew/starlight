@@ -612,7 +612,9 @@ func _build_hud() -> void:
 	_add_speed_upgrade_button(root)
 	_add_aerobatics_menu(root)
 	_add_maneuver_slots(root)
-	_add_hud_button(root, "AREA STRIKE", Vector2(-284.0, -202.0), _toggle_area_strike_mode)
+	area_strike_button = _add_hud_button(root, "AREA STRIKE", Vector2(-332.0, -202.0), _toggle_area_strike_mode)
+	area_strike_button.custom_minimum_size = Vector2(170.0, 48.0)
+	area_strike_button.offset_right = -162.0
 	_build_area_gesture_overlay(root)
 	_build_targeting_reticle(root)
 	_build_crash_overlay(root)
@@ -778,6 +780,7 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	area_gesture_overlay.name = "AreaStrikeGesture"
 	area_gesture_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	area_gesture_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area_gesture_overlay.visible = false
 	parent.add_child(area_gesture_overlay)
 	area_status_label = _make_label("AREA STRIKE  ·  READY", 12)
 	area_status_label.position = Vector2(-284.0, -232.0)
@@ -1644,7 +1647,7 @@ func _make_label(text_value: String, font_size: int) -> Label:
 	label.add_theme_constant_override("shadow_offset_y", 2)
 	return label
 
-func _add_hud_button(parent: Control, text_value: String, bottom_right_offset: Vector2, callback: Callable) -> void:
+func _add_hud_button(parent: Control, text_value: String, bottom_right_offset: Vector2, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text_value
 	button.custom_minimum_size = Vector2(122.0, 48.0)
@@ -1668,6 +1671,7 @@ func _add_hud_button(parent: Control, text_value: String, bottom_right_offset: V
 	button.offset_top = bottom_right_offset.y
 	button.offset_bottom = bottom_right_offset.y + 48.0
 	parent.add_child(button)
+	return button
 
 func _add_hud_button_left(parent: Control, text_value: String, bottom_left_offset: Vector2, callback: Callable) -> void:
 	var button := Button.new()
