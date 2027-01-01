@@ -105,9 +105,9 @@ func _setup_environment() -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 45821
-	for i in range(115):
+	for i in range(420):
 		var object := MeshInstance3D.new()
-		if i < 82:
+		if i < 300:
 			var star_mesh := SphereMesh.new()
 			star_mesh.radius = rng.randf_range(0.12, 0.32)
 			star_mesh.height = star_mesh.radius * 2.0
@@ -126,7 +126,7 @@ func _setup_environment() -> void:
 			rock_material.albedo_color = Color(0.14, 0.19, 0.27) if i % 2 == 0 else Color(0.19, 0.16, 0.23)
 			rock_material.roughness = 0.95
 			object.material_override = rock_material
-		object.position = Vector3(rng.randf_range(-100.0, 100.0), rng.randf_range(-65.0, 65.0), rng.randf_range(-520.0, 80.0))
+		object.position = Vector3(rng.randf_range(-360.0, 360.0), rng.randf_range(-220.0, 220.0), rng.randf_range(-2200.0, 100.0))
 		object.rotation = Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
 		add_child(object)
 		environment_objects.append(object)
@@ -275,9 +275,9 @@ func _update_environment() -> void:
 		if not is_instance_valid(object):
 			continue
 		if object.global_position.z > ship.global_position.z + 75.0:
-			object.global_position.z = ship.global_position.z - randf_range(240.0, 560.0)
-			object.global_position.x = randf_range(-110.0, 110.0)
-			object.global_position.y = randf_range(-70.0, 70.0)
+			object.global_position.z = ship.global_position.z - randf_range(800.0, 2200.0)
+			object.global_position.x = randf_range(-360.0, 360.0)
+			object.global_position.y = randf_range(-220.0, 220.0)
 
 func _update_camera(delta: float) -> void:
 	# Keep one consistent ship-relative chase view in and out of maneuvers.
@@ -404,10 +404,18 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	scroll.add_child(list)
 	var maneuvers := ["IMMELMANN TURN", "SPLIT-S", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "CHANDELLE", "WINGOVER", "COBRA", "HERBST", "KULBIT", "PUGACHEV'S COBRA", "TAIL SLIDE", "REVERSE HALF-CUBAN EIGHT", "VERTICAL ROLL", "FLAT SPIN", "HAMMERHEAD TURN", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
-		var button := _make_evasive_button(maneuver_name)
+		var button := _make_evasive_button(_get_maneuver_heading_icon(maneuver_name) + "  " + maneuver_name)
 		button.custom_minimum_size = Vector2(194.0, 42.0)
 		button.pressed.connect(_start_named_maneuver.bind(maneuver_name))
 		list.add_child(button)
+
+func _get_maneuver_heading_icon(maneuver_name: String) -> String:
+	# Arrow is relative to the ship's starting heading: up = same, down = reciprocal.
+	if maneuver_name in ["IMMELMANN TURN", "SPLIT-S", "CHANDELLE", "WINGOVER", "HERBST", "REVERSE HALF-CUBAN EIGHT", "HAMMERHEAD TURN"]:
+		return "↓"
+	if maneuver_name == "VERTICAL ROLL":
+		return "↘"
+	return "↑"
 
 func _toggle_aerobatics_menu() -> void:
 	var scroll := aerobatics_panel.get_node_or_null("ManeuverScroll") as ScrollContainer
