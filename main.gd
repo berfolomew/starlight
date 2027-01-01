@@ -854,19 +854,20 @@ func _update_weapon(delta: float) -> void:
 			target_reticle.is_locked = false
 			target_reticle.queue_redraw()
 		return
+
+	# Fixed nose gun: the player aims by flying, never by moving the barrel.
+	# Keep the lock while the target is outside the envelope; pause fire until
+	# the player brings it back inside the firing area.
 	var to_target := active_target.global_position - gun_pivot.global_position
 	var distance := to_target.length()
 	var forward := -ship.global_basis.z.normalized()
-	if distance <= 0.1 or forward.dot(to_target.normalized()) < cos(deg_to_rad(18.0)):
-		active_target = null
-		weapon_fire_timer = 0.0
-		return
+	var inside_forward_arc := distance > 0.1 and forward.dot(to_target.normalized()) >= cos(deg_to_rad(18.0))
 	var projected := camera.unproject_position(active_target.global_position)
-	if camera.is_position_behind(active_target.global_position) or projected.distance_to(get_viewport().get_visible_rect().size * 0.5) > 158.0:
-		active_target = null
+	var inside_screen_envelope := not camera.is_position_behind(active_target.global_position) and projected.distance_to(get_viewport().get_visible_rect().size * 0.5) <= 158.0
+	if not inside_forward_arc or not inside_screen_envelope:
 		weapon_fire_timer = 0.0
 		return
-	gun_pivot.look_at(active_target.global_position, ship.global_basis.y)
+
 	weapon_fire_timer -= delta
 	if weapon_fire_timer <= 0.0:
 		weapon_fire_timer = 0.12
