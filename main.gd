@@ -7,6 +7,8 @@ const MIN_SPEED: float = 10.0
 const CRUISE_SPEED: float = 34.0
 const BASE_MAX_SPEED: float = 60.0
 const SPEED_UP_STAGES: int = 5
+const MANEUVERING_SPEED_STAGES: int = 5
+const SPECIAL_SPEED_STAGES: int = 5
 const BOOST_SPEED_BONUS: float = 28.0
 const ACCELERATION: float = 24.0
 const BRAKE_DECELERATION: float = 135.0
@@ -59,6 +61,10 @@ var hint_label: Label
 var throttle_label: Label
 var speed_upgrade_button: Button
 var speed_upgrade_stage: int = 0
+var maneuvering_speed_button: Button
+var maneuvering_speed_stage: int = 0
+var special_speed_button: Button
+var special_speed_stage: int = 0
 var evasive_controls: VBoxContainer
 const DODGE_DURATION: float = 0.82
 const DODGE_DISTANCE: float = 22.0
@@ -300,8 +306,8 @@ func _update_flight(delta: float) -> void:
 		# Star Fox's separate bank controls without changing forward heading.
 		var turn_assist := 1.35 if absf(roll_input) > 0.1 and absf(steering.x) > 0.1 else 1.0
 		var target_screen_velocity := Vector2(
-			steering.x * MAX_LATERAL_SPEED * turn_assist,
-			steering.y * MAX_VERTICAL_SPEED
+			steering.x * MAX_LATERAL_SPEED * (1.0 + 0.2 * float(maneuvering_speed_stage)) * turn_assist,
+			steering.y * MAX_VERTICAL_SPEED * (1.0 + 0.2 * float(maneuvering_speed_stage))
 		)
 		var screen_acceleration := SCREEN_ACCELERATION if steering.length_squared() > 0.001 else SCREEN_DECELERATION
 		arcade_velocity = arcade_velocity.move_toward(target_screen_velocity, screen_acceleration * delta)
@@ -461,36 +467,58 @@ func _build_hud() -> void:
 	_add_maneuver_slots(root)
 
 func _add_speed_upgrade_button(parent: Control) -> void:
-	speed_upgrade_button = Button.new()
-	speed_upgrade_button.name = "TemporarySpeedUpgrade"
-	speed_upgrade_button.text = "SPEED UP  0/5"
-	speed_upgrade_button.custom_minimum_size = Vector2(168.0, 48.0)
-	speed_upgrade_button.add_theme_font_size_override("font_size", 16)
-	speed_upgrade_button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	speed_upgrade_button = _make_speed_stage_button(parent, "SPEED UP  0/5", -260.0, _increase_max_speed)
+	speed_upgrade_button.name = "ForwardSpeedUpgrade"
+	maneuvering_speed_button = _make_speed_stage_button(parent, "MANEUVER  0/5", -84.0, _increase_maneuvering_speed)
+	maneuvering_speed_button.name = "ManeuveringSpeedUpgrade"
+	special_speed_button = _make_speed_stage_button(parent, "SPECIAL  0/5", 92.0, _increase_special_speed)
+	special_speed_button.name = "SpecialManeuverSpeedUpgrade"
+
+func _make_speed_stage_button(parent: Control, button_text: String, left_offset: float, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = button_text
+	button.custom_minimum_size = Vector2(168.0, 48.0)
+	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.035, 0.12, 0.22, 0.94)
 	style.border_color = Color(0.2, 0.82, 1.0, 1.0)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(9)
-	speed_upgrade_button.add_theme_stylebox_override("normal", style)
-	speed_upgrade_button.add_theme_stylebox_override("hover", style)
-	speed_upgrade_button.add_theme_stylebox_override("pressed", style)
-	speed_upgrade_button.add_theme_stylebox_override("disabled", style)
-	speed_upgrade_button.pressed.connect(_increase_max_speed)
-	speed_upgrade_button.anchor_left = 0.5
-	speed_upgrade_button.anchor_right = 0.5
-	speed_upgrade_button.offset_left = -84.0
-	speed_upgrade_button.offset_right = 84.0
-	speed_upgrade_button.offset_top = 18.0
-	speed_upgrade_button.offset_bottom = 66.0
-	parent.add_child(speed_upgrade_button)
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	button.add_theme_stylebox_override("disabled", style)
+	button.pressed.connect(callback)
+	button.anchor_left = 0.5
+	button.anchor_right = 0.5
+	button.offset_left = left_offset
+	button.offset_right = left_offset + 168.0
+	button.offset_top = 18.0
+	button.offset_bottom = 66.0
+	parent.add_child(button)
+	return button
 
 func _get_effective_max_speed() -> float:
 	return BASE_MAX_SPEED * (1.0 + 0.2 * float(speed_upgrade_stage))
 
+func _get_effective_maneuvering_speed_multiplier() -> float:
+	return 1.0 + 0.2 * float(maneuvering_speed_stage)
+
+func _get_effective_special_speed_multiplier() -> float:
+	return 1.0 + 0.2 * float(special_speed_stage)
+
 func _increase_max_speed() -> void:
 	if speed_upgrade_stage < SPEED_UP_STAGES:
 		speed_upgrade_stage += 1
+
+func _increase_maneuvering_speed() -> void:
+	if maneuvering_speed_stage < MANEUVERING_SPEED_STAGES:
+		maneuvering_speed_stage += 1
+
+func _increase_special_speed() -> void:
+	if special_speed_stage < SPECIAL_SPEED_STAGES:
+		special_speed_stage += 1
 
 func _make_evasive_button(button_text: String) -> Button:
 	var button := Button.new()
@@ -726,6 +754,8 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 		named_maneuver_duration = 2.5
 	elif maneuver_name in ["CHANDELLE", "WINGOVER", "HIGH YO-YO", "LOW YO-YO", "SCISSORS"]:
 		named_maneuver_duration = 2.8
+	# Special-speed stages accelerate the authored maneuver animation itself.
+	named_maneuver_duration /= _get_effective_special_speed_multiplier()
 	named_maneuver_timer = named_maneuver_duration
 
 func _start_barrel_roll() -> void:
@@ -1024,6 +1054,12 @@ func _update_hud() -> void:
 	if is_instance_valid(speed_upgrade_button):
 		speed_upgrade_button.text = "SPEED UP  %d/5" % speed_upgrade_stage
 		speed_upgrade_button.disabled = speed_upgrade_stage >= SPEED_UP_STAGES
+	if is_instance_valid(maneuvering_speed_button):
+		maneuvering_speed_button.text = "MANEUVER  %d/5" % maneuvering_speed_stage
+		maneuvering_speed_button.disabled = maneuvering_speed_stage >= MANEUVERING_SPEED_STAGES
+	if is_instance_valid(special_speed_button):
+		special_speed_button.text = "SPECIAL  %d/5" % special_speed_stage
+		special_speed_button.disabled = special_speed_stage >= SPECIAL_SPEED_STAGES
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
