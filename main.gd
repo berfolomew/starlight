@@ -49,6 +49,7 @@ var area_strike_armed: bool = false
 var area_strike_cooldown: float = 0.0
 var area_gesture_touch_index: int = -1
 var area_gesture_points: PackedVector2Array = PackedVector2Array()
+var line_blast_status_label: Label
 var camera_rig: Node3D
 var camera: Camera3D
 var environment_objects: Array[Node3D] = []
@@ -140,8 +141,29 @@ class TargetingReticle extends Control:
 
 class AreaGestureOverlay extends Control:
 	var points: PackedVector2Array = PackedVector2Array()
+	var blast_points: PackedVector2Array = PackedVector2Array()
 	var drawing: bool = false
+	var blast_timer: float = 0.0
+	func show_blast(path: PackedVector2Array) -> void:
+		blast_points = path.duplicate()
+		blast_timer = 0.24
+		queue_redraw()
+		set_process(true)
+	func _process(delta: float) -> void:
+		if blast_timer > 0.0:
+			blast_timer = maxf(0.0, blast_timer - delta)
+			queue_redraw()
+		else:
+			blast_points = PackedVector2Array()
+			set_process(false)
+			queue_redraw()
 	func _draw() -> void:
+		if blast_points.size() >= 2 and blast_timer > 0.0:
+			var fade := clampf(blast_timer / 0.24, 0.0, 1.0)
+			draw_polyline(blast_points, Color(0.08, 0.62, 1.0, 0.30 * fade), 24.0, true)
+			draw_polyline(blast_points, Color(0.35, 0.92, 1.0, 0.95 * fade), 8.0, true)
+			for point_index in range(0, blast_points.size(), 3):
+				draw_circle(blast_points[point_index], 5.0 * fade, Color(0.8, 1.0, 1.0, 0.9 * fade))
 		if points.size() >= 2:
 			draw_polyline(points, Color(0.2, 0.9, 1.0, 0.95), 4.0, true)
 		if drawing and points.size() >= 3:
@@ -794,6 +816,16 @@ func _build_area_gesture_overlay(parent: Control) -> void:
 	area_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	area_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(area_status_label)
+	line_blast_status_label = _make_label("LINE BLAST  ·  SWIPE ACROSS METEORS", 11)
+	line_blast_status_label.position = Vector2(-250.0, 47.0)
+	line_blast_status_label.anchor_left = 0.5
+	line_blast_status_label.anchor_right = 0.5
+	line_blast_status_label.anchor_top = 0.0
+	line_blast_status_label.anchor_bottom = 0.0
+	line_blast_status_label.size = Vector2(500.0, 22.0)
+	line_blast_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line_blast_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(line_blast_status_label)
 
 func _toggle_area_strike_mode() -> void:
 	if not launched or crashed or finished or area_strike_cooldown > 0.0:
@@ -806,6 +838,43 @@ func _toggle_area_strike_mode() -> void:
 	if is_instance_valid(area_gesture_overlay):
 		area_gesture_overlay.visible = area_strike_armed
 		area_gesture_overlay.queue_redraw()
+
+func _complete_line_blast() -> void:
+	if area_gesture_points.size() < 2:
+		return
+	var path_length := 0.0
+	for point_index in range(1, area_gesture_points.size()):
+		path_length += area_gesture_points[point_index - 1].distance_to(area_gesture_points[point_index])
+	if path_length < 80.0:
+		return
+	if is_instance_valid(area_gesture_overlay):
+		area_gesture_overlay.show_blast(area_gesture_points)
+	var targets: Array[Node3D] = []
+	for object_index in range(300, environment_objects.size()):
+		var meteor := environment_objects[object_index]
+		if not is_instance_valid(meteor) or not meteor.visible or camera.is_position_behind(meteor.global_position):
+			continue
+		var projected := camera.unproject_position(meteor.global_position)
+		var closest_distance := INF
+		for point_index in range(1, area_gesture_points.size()):
+			var start_point := area_gesture_points[point_index - 1]
+			var end_point := area_gesture_points[point_index]
+			var segment := end_point - start_point
+			var segment_length_sq := segment.length_squared()
+			var along := 0.0
+			if segment_length_sq > 0.001:
+				along = clampf((projected - start_point).dot(segment) / segment_length_sq, 0.0, 1.0)
+			var nearest_point := start_point + segment * along
+			closest_distance = minf(closest_distance, projected.distance_to(nearest_point))
+		if closest_distance <= 27.0:
+			targets.append(meteor)
+	for meteor in targets:
+		if active_target == meteor:
+			active_target = null
+		meteor_health.erase(meteor.get_instance_id())
+		_destroy_meteor(meteor)
+	if is_instance_valid(line_blast_status_label):
+		line_blast_status_label.text = "LINE BLAST  ·  %d METEORS HIT" % targets.size()
 
 func _complete_area_strike() -> void:
 	if area_strike_cooldown > 0.0:
@@ -1825,7 +1894,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			for point_index in range(1, area_gesture_points.size()):
 				gesture_distance += area_gesture_points[point_index - 1].distance_to(area_gesture_points[point_index])
 			if area_gesture_points.size() >= 4 and gesture_distance >= 48.0:
-				_complete_area_strike()
+				var bounds := Rect2(area_gesture_points[0], Vector2.ZERO)
+				for gesture_point in area_gesture_points:
+					bounds = bounds.expand(gesture_point)
+				var gesture_radius := (bounds.size.x + bounds.size.y) * 0.25
+				var closure_distance := area_gesture_points[0].distance_to(area_gesture_points[area_gesture_points.size() - 1])
+				if gesture_radius >= 28.0 and closure_distance <= maxf(64.0, gesture_radius * 0.65):
+					_complete_area_strike()
+				else:
+					_complete_line_blast()
 			else:
 				_select_target_at_screen_position(touch.position)
 			area_gesture_touch_index = -1
