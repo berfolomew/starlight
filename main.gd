@@ -152,7 +152,7 @@ func _setup_environment() -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 45821
-	for i in range(420):
+	for i in range(540):
 		var object := MeshInstance3D.new()
 		if i < 300:
 			var star_mesh := SphereMesh.new()
@@ -173,7 +173,11 @@ func _setup_environment() -> void:
 			rock_material.albedo_color = Color(0.14, 0.19, 0.27) if i % 2 == 0 else Color(0.19, 0.16, 0.23)
 			rock_material.roughness = 0.95
 			object.material_override = rock_material
-		object.position = Vector3(rng.randf_range(-360.0, 360.0), rng.randf_range(-220.0, 220.0), rng.randf_range(-2200.0, 100.0))
+		if i < 300:
+			object.position = Vector3(rng.randf_range(-360.0, 360.0), rng.randf_range(-220.0, 220.0), rng.randf_range(-2200.0, 100.0))
+		else:
+			# Every meteor begins inside the forward-flight tunnel.
+			object.position = Vector3(rng.randf_range(-TUNNEL_HALF_WIDTH + 8.0, TUNNEL_HALF_WIDTH - 8.0), rng.randf_range(-TUNNEL_HALF_HEIGHT + 8.0, TUNNEL_HALF_HEIGHT - 8.0), rng.randf_range(-1650.0, -250.0))
 		object.rotation = Vector3(rng.randf_range(-PI, PI), rng.randf_range(-PI, PI), rng.randf_range(-PI, PI))
 		add_child(object)
 		environment_objects.append(object)
@@ -471,7 +475,7 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "VERTICAL ROLL", "SNAP ROLL"]
+	var maneuvers := ["AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := ManeuverDragButton.new()
 		button.maneuver_id = maneuver_name
@@ -602,7 +606,7 @@ func _build_minimap() -> void:
 	ship_marker_material.emission = Color(0.05, 0.55, 0.9)
 	ship_marker.material_override = ship_marker_material
 	map_world.add_child(ship_marker)
-	for i in range(120):
+	for i in range(240):
 		var marker := MeshInstance3D.new()
 		var marker_mesh := SphereMesh.new()
 		marker_mesh.radius = 2.5
