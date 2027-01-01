@@ -300,7 +300,7 @@ func _build_ship() -> void:
 		engine_material.emission = Color(0.02, 0.45, 0.9)
 		ship.add_child(engine)
 
-	# Pivoting nose gun; its barrel points along local -Z.
+	# Fixed nose gun; its barrel points along local -Z.
 	gun_pivot = Node3D.new()
 	gun_pivot.name = "NoseGunPivot"
 	gun_pivot.position = Vector3(0.0, 0.16, -2.25)
@@ -313,7 +313,8 @@ func _build_ship() -> void:
 	barrel_material.emission = Color(0.04, 0.62, 1.0)
 	gun_pivot.add_child(gun_barrel)
 
-	# Downward-facing retro-thruster plume, shown only while braking.
+	for side in [-1.0, 1.0]:
+		# Downward-facing retro-thruster plume, shown only while braking.
 		var flame := MeshInstance3D.new()
 		var flame_mesh := CylinderMesh.new()
 		flame_mesh.top_radius = 0.09
