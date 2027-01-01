@@ -593,7 +593,7 @@ func _add_aerobatics_menu(parent: Control) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 5)
 	scroll.add_child(list)
-	var maneuvers := ["BARREL ROLL", "AILERON ROLL", "LOOP", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
+	var maneuvers := ["BARREL ROLL", "AILERON ROLL", "SCISSORS", "HIGH YO-YO", "LOW YO-YO", "COBRA", "PUGACHEV'S COBRA", "SNAP ROLL"]
 	for maneuver_name in maneuvers:
 		var button := ManeuverDragButton.new()
 		button.maneuver_id = maneuver_name
@@ -778,12 +778,13 @@ func _start_named_maneuver(maneuver_name: String) -> void:
 	named_maneuver_start_up = ship.global_basis.y.normalized()
 	named_maneuver_start_right = ship.global_basis.x.normalized()
 	named_maneuver_duration = 2.0
-	if maneuver_name == "BARREL ROLL":
-		# Three times the previous angular speed: complete the roll in one third the time.
-		named_maneuver_duration = 2.0 / 3.0
-	elif maneuver_name in ["AILERON ROLL", "SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
+	if maneuver_name in ["BARREL ROLL", "AILERON ROLL"]:
+		# Both rolls now share the same timing: barrel roll slowed by 25%,
+		# with the aileron roll brought up to match.
+		named_maneuver_duration = (2.0 / 3.0) * 1.25
+	elif maneuver_name in ["SNAP ROLL", "COBRA", "PUGACHEV'S COBRA"]:
 		named_maneuver_duration = 1.25
-	elif maneuver_name in ["LOOP", "KULBIT", "FLAT SPIN", "TAIL SLIDE"]:
+	elif maneuver_name in ["KULBIT", "FLAT SPIN", "TAIL SLIDE"]:
 		named_maneuver_duration = 2.5
 	elif maneuver_name in ["CHANDELLE", "WINGOVER", "HIGH YO-YO", "LOW YO-YO", "SCISSORS"]:
 		named_maneuver_duration = 2.8
