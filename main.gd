@@ -5,8 +5,9 @@ extends Node3D
 
 const MIN_SPEED: float = 10.0
 const CRUISE_SPEED: float = 34.0
-const MAX_SPEED: float = 68.0
-const BOOST_SPEED: float = 88.0
+const BASE_MAX_SPEED: float = 60.0
+const SPEED_UP_STAGES: int = 5
+const BOOST_SPEED_BONUS: float = 28.0
 const ACCELERATION: float = 24.0
 const BRAKE_DECELERATION: float = 42.0
 const VELOCITY_ALIGNMENT: float = 1.65
@@ -37,6 +38,8 @@ var speed_label: Label
 var flight_label: Label
 var hint_label: Label
 var throttle_label: Label
+var speed_upgrade_button: Button
+var speed_upgrade_stage: int = 0
 var joystick_base: Panel
 var joystick_knob: Panel
 var joystick_caption: Label
@@ -182,9 +185,10 @@ func _update_flight(delta: float) -> void:
 		ship.rotate_object_local(Vector3.UP, yaw_input * YAW_RATE * delta)
 		ship.rotate_object_local(Vector3.FORWARD, (roll_input - yaw_input * 0.32) * ROLL_RATE * delta)
 
-	var target_speed := lerpf(MIN_SPEED, MAX_SPEED, throttle)
+	var effective_max_speed := _get_effective_max_speed()
+	var target_speed := lerpf(MIN_SPEED, effective_max_speed, throttle)
 	if boost_timer > 0.0 and fuel > 0.0:
-		target_speed = BOOST_SPEED
+		target_speed = effective_max_speed + BOOST_SPEED_BONUS
 	if brake_timer > 0.0:
 		target_speed = 0.0
 	if fuel <= 0.0:
@@ -230,7 +234,7 @@ func _update_camera(delta: float) -> void:
 	var desired_position := ship.global_position + Vector3(0.0, 5.2, 12.5)
 	camera_rig.global_position = camera_rig.global_position.lerp(desired_position, 1.0 - exp(-2.6 * delta))
 	camera.look_at(ship.global_position - ship.global_basis.z * 15.0 + Vector3(0.0, 1.0, 0.0))
-	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / BOOST_SPEED, 0.0, 1.0))
+	camera.fov = lerpf(68.0, 82.0, clampf(current_speed / (_get_effective_max_speed() + BOOST_SPEED_BONUS), 0.0, 1.0))
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -268,6 +272,39 @@ func _build_hud() -> void:
 	_add_hud_button(root, "BRAKE", Vector2(-142.0, -82.0), _activate_brake)
 	_add_hud_button(root, "THROTTLE +", Vector2(-284.0, -142.0), _increase_throttle)
 	_add_hud_button(root, "THROTTLE -", Vector2(-284.0, -82.0), _decrease_throttle)
+	_add_speed_upgrade_button(root)
+
+func _add_speed_upgrade_button(parent: Control) -> void:
+	speed_upgrade_button = Button.new()
+	speed_upgrade_button.name = "TemporarySpeedUpgrade"
+	speed_upgrade_button.text = "SPEED UP  0/5"
+	speed_upgrade_button.custom_minimum_size = Vector2(168.0, 48.0)
+	speed_upgrade_button.add_theme_font_size_override("font_size", 16)
+	speed_upgrade_button.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.12, 0.22, 0.94)
+	style.border_color = Color(0.2, 0.82, 1.0, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(9)
+	speed_upgrade_button.add_theme_stylebox_override("normal", style)
+	speed_upgrade_button.add_theme_stylebox_override("hover", style)
+	speed_upgrade_button.add_theme_stylebox_override("pressed", style)
+	speed_upgrade_button.add_theme_stylebox_override("disabled", style)
+	speed_upgrade_button.pressed.connect(_increase_max_speed)
+	speed_upgrade_button.anchor_left = 0.5
+	speed_upgrade_button.anchor_right = 0.5
+	speed_upgrade_button.offset_left = -84.0
+	speed_upgrade_button.offset_right = 84.0
+	speed_upgrade_button.offset_top = 18.0
+	speed_upgrade_button.offset_bottom = 66.0
+	parent.add_child(speed_upgrade_button)
+
+func _get_effective_max_speed() -> float:
+	return BASE_MAX_SPEED * (1.0 + 0.2 * float(speed_upgrade_stage))
+
+func _increase_max_speed() -> void:
+	if speed_upgrade_stage < SPEED_UP_STAGES:
+		speed_upgrade_stage += 1
 
 func _build_joystick(parent: Control) -> void:
 	joystick_caption = _make_label("FLIGHT STICK", 15)
@@ -364,7 +401,10 @@ func _update_hud() -> void:
 	elif fuel < 20.0:
 		fuel_state += "  ·  LOW"
 	flight_label.text = fuel_state + "\n" + ("VELOCITY  X %+.1f   Y %+.1f   Z %+.1f" % [velocity.x, velocity.y, velocity.z])
-	throttle_label.text = "THROTTLE  %d%%" % int(throttle * 100.0)
+	throttle_label.text = "THROTTLE  %d%%   ·   MAX %03d" % [int(throttle * 100.0), int(_get_effective_max_speed())]
+	if is_instance_valid(speed_upgrade_button):
+		speed_upgrade_button.text = "SPEED UP  %d/5" % speed_upgrade_stage
+		speed_upgrade_button.disabled = speed_upgrade_stage >= SPEED_UP_STAGES
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
